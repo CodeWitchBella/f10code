@@ -116,6 +116,8 @@ interface AcpVmWireOptions {
     readonly projectInstructions: Effect.Effect<string>;
     /** What happened since its last turn, for it to read after the user's message. */
     readonly news: Effect.Effect<string | undefined>;
+    /** The agent answered all its prompts, without an error. */
+    readonly answered: (how: { readonly cancelled: boolean }) => Effect.Effect<void>;
     readonly commands: VmLoginRecipe["commands"];
     readonly defaultMode: VmLoginRecipe["defaultMode"];
     readonly explain: VmLoginRecipe["explain"];
@@ -561,6 +563,11 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
             for (const call of yield* calls.failOpen) {
               closed.push(message({ method: "session/update", params: hostIds.update(call) }));
             }
+          }
+          if (error == null) {
+            const cancelled =
+              Predicate.hasProperty(result, "stopReason") && result.stopReason === "cancelled";
+            yield* options.login?.answered({ cancelled }) ?? Effect.void;
           }
           yield* options.login?.afterPrompt ?? Effect.void;
         }

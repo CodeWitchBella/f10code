@@ -77,9 +77,9 @@ const hostGuest = (home: string): VmHandle => {
         return {
           ...process,
           wake: Effect.succeed(true),
+          pid: Effect.undefined,
           stillRuns: Effect.succeed(true),
           idle: Effect.void,
-          pid: Effect.undefined,
         };
       }),
     exec: unused,
@@ -103,6 +103,8 @@ const setup = Effect.gen(function* () {
     offer: () => Effect.void,
     changed: Effect.void,
     vmFailed: Effect.succeed(false),
+    wakeEnded: () => Effect.succeed(false),
+    serverStops: () => false,
   });
   const place = { threadId, vmId: VmId.make(threadId), branch: "main", folder };
   const tools = yield* makeVmWorkTools(place, commands).pipe(

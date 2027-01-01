@@ -8,8 +8,11 @@ import type { VmId } from "@t3tools/contracts/vm";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type { ProviderContinuationRequest } from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -19,6 +22,9 @@ import {
   makeVmBackgroundCommands,
   type VmCommandWakes,
 } from "../../vm/VmBackgroundCommands.ts";
+
+/** The session manager's own. */
+const DEFAULT_IDLE_TIMEOUT_MS = 2 * 60 * 1000;
 
 type Runtime = ProviderAdapter.ProviderAdapterSessionRuntime;
 
@@ -36,6 +42,8 @@ export const makeAcpVmCommands = Effect.fn("AcpVm.makeCommands")(function* ({
   vmId,
   wakes,
   continuationRequests,
+  wakeEnded,
+  serverStops,
 }: {
   readonly driver: Runtime["driver"];
   readonly input: Pick<ProviderAdapter.ProviderAdapterOpenSessionInput, "threadId">;
@@ -44,7 +52,7 @@ export const makeAcpVmCommands = Effect.fn("AcpVm.makeCommands")(function* ({
   readonly continuationRequests: {
     readonly offer: (request: ProviderContinuationRequest) => Effect.Effect<void>;
   };
-}) {
+} & Pick<Parameters<typeof makeVmBackgroundCommands>[0], "wakeEnded" | "serverStops">) {
   const vms = yield* VmRuntime;
   const changes = yield* Queue.unbounded<"changed">();
   /** The thread's own, without those of its subagents. */
@@ -52,8 +60,16 @@ export const makeAcpVmCommands = Effect.fn("AcpVm.makeCommands")(function* ({
   const isRoot = (thread: OrchestrationV2ProviderThread) =>
     thread.appThreadId === threadId && thread.ownerNodeId === null;
 
+  const scope = yield* Effect.scope;
+  const idleSeconds = yield* Effect.orDie(
+    Config.option(Config.Number("T3CODE_PROVIDER_SESSION_IDLE_TIMEOUT_SECONDS")),
+  );
+  let resting: Fiber.Fiber<void> | undefined;
+
   const commands = yield* makeVmBackgroundCommands({
     threadId,
+    wakeEnded,
+    serverStops,
     wakes,
     offer: (wake) =>
       root === undefined
@@ -84,7 +100,33 @@ export const makeAcpVmCommands = Effect.fn("AcpVm.makeCommands")(function* ({
       goal: thread.goal ?? null,
     };
   };
+  /**
+   * Lets the agent rest while its commands run. The session manager, which does that for all others,
+   * keeps a session with background work as it is, as that ends with the process elsewhere.
+   */
+  const restLater = Effect.fnUntraced(function* (runtime: Runtime) {
+    if (resting !== undefined) yield* Fiber.interrupt(resting);
+    const idle = Option.match(idleSeconds, {
+      onNone: () => Duration.millis(runtime.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS),
+      onSome: Duration.seconds,
+    });
+    resting = yield* Effect.gen(function* () {
+      if (commands.inTurn() || !commands.isRunning()) return true;
+      if (yield* runtime.hasPendingBackgroundWork ?? Effect.succeed(false)) return false;
+      if (!commands.inTurn()) yield* runtime.sleep ?? Effect.void;
+      return true;
+    }).pipe(
+      Effect.delay(idle),
+      Effect.repeat({ until: (done) => done }),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("An agent with background commands could not rest", { threadId, cause }),
+      ),
+      Effect.asVoid,
+      Effect.forkIn(scope),
+    );
+  });
   const shown = Effect.fnUntraced(function* (
+    runtime: Runtime,
     event: ProviderAdapter.ProviderAdapterEvent | "changed",
   ): Effect.fn.Return<ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>> {
     if (event === "changed") {
@@ -99,6 +141,7 @@ export const makeAcpVmCommands = Effect.fn("AcpVm.makeCommands")(function* ({
     }
     if (event.type === "turn.terminal" && event.providerThreadId === root?.id) {
       yield* commands.turnEnds(event.runOrdinal);
+      yield* restLater(runtime);
     }
     return [event];
   });
@@ -109,12 +152,16 @@ export const makeAcpVmCommands = Effect.fn("AcpVm.makeCommands")(function* ({
       overrideRuntime(runtime, {
         events: runtime.events.pipe(
           Stream.merge(Stream.fromQueue(changes), { haltStrategy: "left" }),
-          Stream.mapEffect(shown),
+          Stream.mapEffect((event) => shown(runtime, event)),
           Stream.flattenIterable,
         ),
-        // They end with the session, which the idle timeout lets sleep in place of ending it. They
-        // don't keep the agent's process, so `hasPendingBackgroundWork` doesn't tell of them.
+        // They end with the session, so nothing may end it unasked while they run.
         backgroundTasksEndWithProcess: true,
+        hasPendingBackgroundWork: Effect.suspend(() =>
+          commands.isRunning()
+            ? Effect.succeed(true)
+            : (runtime.hasPendingBackgroundWork ?? Effect.succeed(false)),
+        ),
         hasRunningDetachedCommand: Effect.suspend(() =>
           commands.isRunning()
             ? Effect.succeed(true)

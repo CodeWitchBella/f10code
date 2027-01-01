@@ -318,7 +318,8 @@ such an agent runs in a VM of its own, one for each provider instance, and works
 - **A background command belongs to the thread, not to the agent.** It runs in the thread's VM, so it holds that one awake and not the
   login VM, and its end wakes the thread the way upstream's background work does
   ([`VmBackgroundCommands.ts`](../../apps/server/src/vm/VmBackgroundCommands.ts)). The server's memory is all that knows of it, so
-  whatever ends the command, the VM or the server must also take it off the thread's list.
+  whatever ends the command or the VM must also take it off the thread's list. Only a stopping server leaves it there: upstream reads
+  that list at the next start, and tells the agent what the restart ended.
 - **The project's instructions are text from its VM,** marked as the project's. The agent's own search for such files is off: it would look in
   the wrong VM.
 - **The VM doesn't say which thread is asking.** Its threads share it, so each process has a token, which the proxy takes

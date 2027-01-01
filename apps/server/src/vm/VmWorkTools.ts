@@ -225,6 +225,8 @@ kill -KILL -- "-$pid"
 exit 0
 `;
 
+const STOPPED_BY_USER = "The user stopped the thread, so the command was not started.";
+
 const NOT_FOUND = 3;
 const IS_FOLDER = 4;
 const NOT_A_FILE = 5;
@@ -442,26 +444,33 @@ const makeTools = Effect.fnUntraced(function* (
   const startInBackground = Effect.fnUntraced(function* (command: string, cwd: string) {
     const id = NodeCrypto.randomBytes(4).toString("hex");
     const dir = `${BACKGROUND_DIR}/${id}`;
-    if (commands.isFull()) {
+    const start = yield* commands.reserve;
+    if (start === "full") {
       return yield* refuse("Too many background commands are running. Stop one with shell_stop.");
     }
+    if (start === "stopped") return yield* refuse(STOPPED_BY_USER);
     const prepared = yield* run(BACKGROUND_PREPARE_SCRIPT, [cwd, dir]);
     if (prepared.exitCode !== 0) return yield* fileProblem(cwd, prepared);
-    const started = yield* commands.start(yield* guest, {
-      id,
-      label: command,
-      input: {
-        command: ["/bin/bash", "-c", BACKGROUND_SCRIPT, "bash", cwd, dir, command],
-        cwd: VM_GUEST_HOME,
-        env,
+    const started = yield* commands.start(
+      yield* guest,
+      {
+        id,
+        label: command,
+        input: {
+          command: ["/bin/bash", "-c", BACKGROUND_SCRIPT, "bash", cwd, dir, command],
+          cwd: VM_GUEST_HOME,
+          env,
+        },
       },
-    });
+      start,
+    );
+    if (started === undefined) return yield* refuse(STOPPED_BY_USER);
     // From then on the other tools know it.
     yield* Stream.runHead(started.stdout).pipe(Effect.timeout(FILE_TIMEOUT), Effect.ignore);
     return text(
       `Started in the background with id ${id}. All its output is in ~/${dir}/output. You are told when it ends: if nothing else is left to do until then, end your turn.`,
     );
-  });
+  }, Effect.scoped);
 
   const tools: {
     readonly [Name in ToolName]: (
@@ -665,7 +674,7 @@ const makeTools = Effect.fnUntraced(function* (
     );
     const use = tools[tool] as (input: ToolInput<ToolName>) => ReturnType<(typeof tools)[ToolName]>;
     const answer = yield* use(decoded);
-    const news = yield* commands.news;
+    const news = yield* commands.news("tool");
     return news === undefined ? answer : [...answer, ...text(`\n\n${news}`)];
   });
 

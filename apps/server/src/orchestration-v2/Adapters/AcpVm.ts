@@ -67,6 +67,7 @@ import {
 } from "../../vm/VmThreadWorkspace.ts";
 import { makeVmWorkTools } from "../../vm/VmWorkTools.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
+import { isTerminalRunStatus } from "../ThreadManagementService.ts";
 import { makeAcpVmCommands, overrideRuntime } from "./AcpVmCommands.ts";
 import { makeConfigurationLimit } from "./AcpVmConfiguration.ts";
 import {
@@ -383,7 +384,8 @@ const openLoginHome = Effect.fn("AcpVm.openLoginHome")(function* (
       ...login,
       stopCalls: work.stopCalls,
       projectInstructions: work.projectInstructions,
-      news: commands.news,
+      news: commands.news("prompt"),
+      answered: commands.answered,
       renewing: recipe.renewing,
       // Its VM can end without a shutdown, and what an agent just wrote is on no disk yet.
       afterPrompt: handle.spawn({ command: ["sync"], cwd: VM_GUEST_HOME, env: {} }).pipe(
@@ -699,6 +701,14 @@ const makeAdapterInVm = Effect.fn("AcpVm.makeAdapter")(function* (
   const sessions = new Map<ThreadId, AcpVmSession>();
   const recipe = (yield* VmLoginRecipes).get(instanceId);
   const wakes: VmCommandWakes = new Map();
+  let serverStops = false;
+  if (recipe !== undefined) {
+    const onShutdownSignal = yield* HostProcess.OnShutdownSignal;
+    yield* Effect.acquireRelease(
+      Effect.sync(() => onShutdownSignal(() => (serverStops = true))),
+      (off) => Effect.sync(off),
+    );
+  }
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const files = yield* attachmentsOnly;
   const coordinator = yield* Effect.serviceOption(
@@ -756,7 +766,23 @@ const makeAdapterInVm = Effect.fn("AcpVm.makeAdapter")(function* (
       const background =
         recipe === undefined
           ? undefined
-          : yield* makeAcpVmCommands({ driver, input, vmId, wakes, continuationRequests });
+          : yield* makeAcpVmCommands({
+              driver,
+              input,
+              vmId,
+              wakes,
+              continuationRequests,
+              wakeEnded: (messageId) =>
+                projections
+                  .getThreadRecords(input.threadId, ["runs"], { runForMessageId: messageId })
+                  .pipe(
+                    Effect.map(({ runs }) =>
+                      runs.some(({ status }) => isTerminalRunStatus(status)),
+                    ),
+                    Effect.orElseSucceed(() => false),
+                  ),
+              serverStops: () => serverStops,
+            });
       const session: AcpVmSession = {
         files: new Map(),
         commands: background?.commands,
@@ -874,6 +900,7 @@ const makeOwnRuns = Effect.fnUntraced(function* (
       stopCalls: Effect.void,
       projectInstructions: Effect.succeed(""),
       news: Effect.undefined,
+      answered: () => Effect.void,
       afterPrompt: Effect.void,
       hideToken: (line: string) => line,
       end: Effect.void,
@@ -972,7 +999,10 @@ const snapshotInVm = (snapshot: ServerProvider, settings: AcpRegistrySettings): 
 };
 
 type AcpVmDriverEnv =
-  | Exclude<Effect.Services<ReturnType<typeof makeAdapterInVm>>, ProjectionStore.ProjectionStoreV2>
+  | Exclude<
+      Effect.Services<ReturnType<typeof makeAdapterInVm>>,
+      ProjectionStore.ProjectionStoreV2 | Scope.Scope
+    >
   | Layer.Services<typeof ProjectionStore.layer>;
 
 /** The ACP registry's driver as VM threads need it. Other drivers stay as they are. */
