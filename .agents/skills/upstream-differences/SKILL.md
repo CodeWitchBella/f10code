@@ -29,7 +29,7 @@ git diff --name-only --diff-filter=D "$BASE" "$FORK" | cut -d/ -f1-4 | sort | un
 
 Compare with the merge base, not upstream's newest release: what upstream did since is the `rebase` skill's work, not a difference the fork made.
 
-Make a folder for the run outside the checkout, where the user keeps lasting records, with `findings/` and `verdicts/` in it. Look there for an earlier run's report too. Keep it from the explorers, whose read should be fresh, and use it in step 4.
+Make a folder for the run outside the checkout, where the user keeps lasting records, with `findings/` and `verdicts/` in it. Look there for an earlier run's `REPORT.md` and `DECISIONS.md` too. Keep them from the explorers, whose read should be fresh, and use them in steps 4 and 5.
 
 Done when you have both commits, the folder, and the fork's diff by area.
 
@@ -77,7 +77,7 @@ Write `REPORT.md` in the run folder, each section ordered by how much a user wou
 6. **Judgement calls**: where a different reading of inherent would move findings in or out, with their IDs.
 7. **Not covered**, and that nothing was run, if so.
 
-Start it with both commits, the defaults in force and the counts from `tally.mjs`. If there was an earlier run, mark what is new since then, and keep what the user decided on it. Mention documents that turned out to be wrong, `vm-fork/hidden.md` included.
+Start it with both commits, the defaults in force and the counts from `tally.mjs`. If there was an earlier run, mark what is new since then. Check each entry of sections 1 to 3 against what the user decided before, in an earlier `DECISIONS.md`, your memory, `vm-fork/roadmap.md` and `vm-fork/hidden.md`: a decided entry goes to section 4, unless the code doesn't do what was decided. Mention documents that turned out to be wrong, `vm-fork/hidden.md` included.
 
 Done when `tally.mjs` still reports no problem, now that it also checks the report for every ID, and the run folder is saved the way the user keeps such records.
 
@@ -85,10 +85,25 @@ Reply with sections 1 and 6, the top of section 2 and a link to the report. Then
 
 ## 5. Ask how to resolve them
 
-When the user wants the questions, ask about every entry of sections 1 to 3, a few at a time, in the report's order. Settle first, without a question, what the user decided before, and say so.
+When the user wants the questions, ask about every entry of sections 1 to 3, four at a time, in the report's order. Settle first, without a question, what the user decided before, and say so. Entries too small to ask about can stay as they are, if the record lists them as not asked.
+
+**Each question**
 
 - **Mark parity.** End the label of every option that gives the user upstream's behaviour with `(parity)`, whether or not it is also the recommended one: `Restore it (Recommended) (parity)`. An option that gets only part of the way, such as hiding a dead control or adding a note, goes unmarked. When no option is parity, say in the question why it isn't offered.
 - **Explain the feature first** when the user may not know it: what it does upstream, for whom, and what F10 Code does instead. Show that before the question opens, since the question may hide it.
-- An answer that asks for more, or doubts the premise, reopens the question: look into it, then ask again with better options.
+- **One decision each.** Settings that fail for different reasons need separate questions, even if the report lists them together.
+- **Design options for F10 Code as the user wants it**, not as it is today. Only VM threads count, so an option that caters for agents in host folders is noise. Say what an option would really risk: what a VM already contains isn't a risk.
 
-Done when every entry has the user's decision, recorded beside the report: fix, build later (`vm-fork/roadmap.md`), or deliberate (`vm-fork/hidden.md`).
+**Each answer**
+
+- One that asks for more, or doubts the premise, reopens the question: look into it, then ask again with better options. If that takes long, give it to a subagent and go on with the other questions.
+- One that states a principle ("we only support VMs") outranks older decisions and documents. Apply it to the questions still to come, and go back over the answers it changes.
+- One that asks for work on the side, such as a thread that explains a feature, gets it started before the next questions.
+
+**Record** the decisions in `DECISIONS.md` beside the report, by the report's entry numbers:
+
+- **Build or fix**, **Later** (also in `vm-fork/roadmap.md`), **Deliberate** (also in `vm-fork/hidden.md`) and what wasn't asked. What is to be hidden gets its `hidden.md` entry with the change that hides it.
+- Where an answer left room, write how you understood it, marked "Reading". Where it replaces an older decision, name that one.
+- The principles go where later sessions will find them, such as your memory.
+
+Done when every entry of sections 1 to 3 has a line there, and the record is saved with the report. Reply with every reading, so that the user can correct it, and with a suggested order for the work: small fixes first, then what shares a cause, then large features. Ask before starting on it.
