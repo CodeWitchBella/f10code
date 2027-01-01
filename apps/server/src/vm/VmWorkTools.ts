@@ -26,6 +26,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import { decodeGuestText, runGuestCommand } from "./guestCommand.ts";
+import type { VmBackgroundCommands } from "./VmBackgroundCommands.ts";
 import { type VmThreadPlace, VmThreadWorkspace } from "./VmThreadWorkspace.ts";
 
 /**
@@ -63,7 +64,7 @@ const BackgroundId = Schema.String.annotate({ description: "The id that shell ga
 const TOOLS = {
   shell: {
     description:
-      "Run a command with bash in the project folder. Use it for builds, tests, git and other programs; use the other tools to read, search and change files. What it leaves running ends with the call: set background for a server or anything else that has to go on.",
+      "Run a command with bash in the project folder. Use it for builds, tests, git and other programs; use the other tools to read, search and change files. What it leaves running ends with the call: set background for a server or anything else that has to go on. You are told when a background command ends, also after your turn, so don't wait for one with sleep.",
     input: Schema.Struct({
       command: Schema.String,
       workdir: Schema.optionalKey(
@@ -188,16 +189,19 @@ wait "$reader" 2>/dev/null
 exit "$code"
 `;
 
-// In a session of its own, which the end of the call that started it leaves alone. The boot id
-// tells a later guest's process with the same number apart.
-const BACKGROUND_START_SCRIPT = `cd -- "$1" || exit 1
-shift
-set -- "$HOME/$1" "$2"
-mkdir -p "$1" || exit 2
-setsid /bin/bash -c 'echo "$$ $(cat /proc/sys/kernel/random/boot_id)" >"$1/new" && mv "$1/new" "$1/process"
+const BACKGROUND_PREPARE_SCRIPT = `cd -- "$1" || exit 1
+mkdir -p "$HOME/$2" || exit 2
+`;
+// The boot id tells a later guest's process with the same number apart. What it leaves running ends with it.
+const BACKGROUND_SCRIPT = `cd -- "$1" || exit 1
+set -- "$HOME/$2" "$3"
+echo "$$ $(cat /proc/sys/kernel/random/boot_id)" >"$1/new" && mv "$1/new" "$1/process" || exit 2
+echo started
+exec </dev/null >"$1/output" 2>&1
 /bin/bash -c "$2"
-echo $? >"$1/exit"' bash "$1" "$2" </dev/null >"$1/output" 2>&1 &
-until [ -e "$1/process" ]; do sleep 0.02; done
+code=$?
+echo "$code" >"$1/exit"
+exit "$code"
 `;
 const BACKGROUND_STATE = `cd || exit 2
 [ -e "$1/process" ] || exit 3
@@ -343,7 +347,10 @@ done
 `;
 const INSTRUCTIONS_BYTES = 32 * 1024;
 
-const makeTools = Effect.fnUntraced(function* (place: VmThreadPlace) {
+const makeTools = Effect.fnUntraced(function* (
+  place: VmThreadPlace,
+  commands: VmBackgroundCommands,
+) {
   const runtime = yield* VmRuntime;
   const workspace = yield* VmThreadWorkspace;
   const { threadId, vmId, folder } = place;
@@ -435,10 +442,24 @@ const makeTools = Effect.fnUntraced(function* (place: VmThreadPlace) {
   const startInBackground = Effect.fnUntraced(function* (command: string, cwd: string) {
     const id = NodeCrypto.randomBytes(4).toString("hex");
     const dir = `${BACKGROUND_DIR}/${id}`;
-    const started = yield* run(BACKGROUND_START_SCRIPT, [cwd, dir, command]);
-    if (started.exitCode !== 0) return yield* fileProblem(cwd, started);
+    if (commands.isFull()) {
+      return yield* refuse("Too many background commands are running. Stop one with shell_stop.");
+    }
+    const prepared = yield* run(BACKGROUND_PREPARE_SCRIPT, [cwd, dir]);
+    if (prepared.exitCode !== 0) return yield* fileProblem(cwd, prepared);
+    const started = yield* commands.start(yield* guest, {
+      id,
+      label: command,
+      input: {
+        command: ["/bin/bash", "-c", BACKGROUND_SCRIPT, "bash", cwd, dir, command],
+        cwd: VM_GUEST_HOME,
+        env,
+      },
+    });
+    // From then on the other tools know it.
+    yield* Stream.runHead(started.stdout).pipe(Effect.timeout(FILE_TIMEOUT), Effect.ignore);
     return text(
-      `Started in the background with id ${id}. All its output is in ~/${dir}/output. It pauses while the VM sleeps, which is soon after your turn ends. Nothing tells you when it ends.`,
+      `Started in the background with id ${id}. All its output is in ~/${dir}/output. You are told when it ends: if nothing else is left to do until then, end your turn.`,
     );
   });
 
@@ -496,6 +517,7 @@ const makeTools = Effect.fnUntraced(function* (place: VmThreadPlace) {
       if (result.exitCode !== 0) return yield* fileProblem(id, result);
       const [state = "", ...rest] = decodeGuestText(result.stdout).split("\n");
       const code = /^exit (\d{1,3})$/.exec(state)?.[1];
+      if (state !== "running") yield* commands.seen(id);
       const note =
         state === "running"
           ? "still running"
@@ -511,6 +533,7 @@ const makeTools = Effect.fnUntraced(function* (place: VmThreadPlace) {
     }),
     shell_stop: Effect.fnUntraced(function* ({ id }) {
       const result = yield* run(BACKGROUND_STOP_SCRIPT, [yield* backgroundDir(id)]);
+      yield* commands.seen(id);
       if (result.exitCode === 0) return text("Stopped.");
       return yield* refuse(
         result.exitCode === 4
@@ -641,7 +664,9 @@ const makeTools = Effect.fnUntraced(function* (place: VmThreadPlace) {
       Effect.mapError((error) => refuse(`Invalid arguments: ${error.message.slice(0, 1_000)}`)),
     );
     const use = tools[tool] as (input: ToolInput<ToolName>) => ReturnType<(typeof tools)[ToolName]>;
-    return yield* use(decoded);
+    const answer = yield* use(decoded);
+    const news = yield* commands.news;
+    return news === undefined ? answer : [...answer, ...text(`\n\n${news}`)];
   });
 
   const projectInstructions = run(INSTRUCTIONS_SCRIPT, [folder, INSTRUCTIONS_BYTES + 1], {
@@ -690,8 +715,11 @@ const requestId = (body: unknown) => {
 };
 
 /** The tools of one agent's process for its thread, for as long as the scope. */
-export const makeVmWorkTools = Effect.fn("VmWorkTools.make")(function* (place: VmThreadPlace) {
-  const { call, projectInstructions } = yield* makeTools(place);
+export const makeVmWorkTools = Effect.fn("VmWorkTools.make")(function* (
+  place: VmThreadPlace,
+  commands: VmBackgroundCommands,
+) {
+  const { call, projectInstructions } = yield* makeTools(place, commands);
   const run = yield* FiberSet.makeRuntimePromise<never>();
   const sessions = new Map<string, Session>();
   const running = new Set<AbortController>();

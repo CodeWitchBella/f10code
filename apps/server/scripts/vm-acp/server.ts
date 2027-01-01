@@ -10,6 +10,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import { systemDial } from "@t3tools/vm-firecracker/proxy";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -18,6 +19,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { runCliWith } from "../../src/binCli.ts";
 import { openCodeRecipe } from "../../src/orchestration-v2/Adapters/AcpVmOpenCode.ts";
 import { VmAcpAgents } from "../../src/vm/vmAcpAgents.ts";
+import { VmCommandHold } from "../../src/vm/VmBackgroundCommands.ts";
 import { type VmLoginRecipe, VmLoginRecipes } from "../../src/vm/VmLoginAgents.ts";
 import { VmTunnelScript } from "../../src/vm/vmCodexScript.ts";
 import { endWithParents } from "./endWithParents.ts";
@@ -74,12 +76,22 @@ if (import.meta.main) {
   endWithParents();
   Effect.gen(function* () {
     const args = yield* HostProcess.Arguments;
-    const { VM_PROVE_LOGINS = "{}", VM_PROVE_MODELS } = yield* HostProcess.Environment;
+    const {
+      VM_PROVE_LOGINS = "{}",
+      VM_PROVE_MODELS,
+      VM_PROVE_COMMAND_HOLD_SECONDS,
+    } = yield* HostProcess.Environment;
     const logins = yield* decodeLogins(VM_PROVE_LOGINS);
     const recipes = Object.entries(logins).map(([id, login]) => [id, recipeOf(login)] as const);
     const models = VM_PROVE_MODELS === undefined ? undefined : yield* decodeModels(VM_PROVE_MODELS);
     yield* runCliWith(args.slice(2)).pipe(
       Effect.provideService(VmLoginRecipes, new Map(recipes)),
+      Effect.provideService(
+        VmCommandHold,
+        VM_PROVE_COMMAND_HOLD_SECONDS === undefined
+          ? VmCommandHold.defaultValue()
+          : Duration.seconds(Number(VM_PROVE_COMMAND_HOLD_SECONDS)),
+      ),
       Effect.provideService(
         VmTunnelScript,
         models &&

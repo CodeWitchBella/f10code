@@ -55,6 +55,7 @@ import { HOST_THREADS_REFUSED } from "../../hostThreads.ts";
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
 import { makeVmAgentProcess, vmAgentHandle } from "../../vm/VmAgentProcess.ts";
 import { makeStageVmAttachments } from "../../vm/VmAttachments.ts";
+import type { VmBackgroundCommands, VmCommandWakes } from "../../vm/VmBackgroundCommands.ts";
 import { type VmLoginRecipe, VmLoginProcesses, VmLoginRecipes } from "../../vm/VmLoginAgents.ts";
 import {
   type VmThreadPlace,
@@ -63,6 +64,7 @@ import {
 } from "../../vm/VmThreadWorkspace.ts";
 import { makeVmWorkTools } from "../../vm/VmWorkTools.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
+import { makeAcpVmCommands, overrideRuntime } from "./AcpVmCommands.ts";
 import { makeConfigurationLimit } from "./AcpVmConfiguration.ts";
 import {
   AcpVmForeignToolError,
@@ -115,6 +117,8 @@ export class AcpVmRefusedError extends Schema.TaggedError<AcpVmRefusedError>()(
 interface AcpVmSession {
   /** Copies in the guest, by the host path that the adapter names. */
   readonly files: Map<string, string>;
+  /** What an agent in a login VM left running in the thread's. */
+  readonly commands: VmBackgroundCommands | undefined;
   /** Two while a new one takes over. */
   readonly processes: Set<{
     readonly sleep: Effect.Effect<void>;
@@ -155,7 +159,8 @@ const AWAKE_FOR_ANSWER = "10 seconds";
 
 /**
  * Keeps the VM awake for the agent's work and for each message to it. A VM that hibernated before
- * the answer would keep both sides waiting, since nothing else wakes it.
+ * the answer would keep both sides waiting, since nothing else wakes it. `atRest` runs when nothing
+ * needs the agent.
  */
 const keepAwake = Effect.fnUntraced(function* (
   process: VmPersistentProcess,
@@ -268,8 +273,9 @@ const openLoginHome = Effect.fn("AcpVm.openLoginHome")(function* (
   place: VmThreadPlace,
   command: ReadonlyArray<string>,
   recipe: VmLoginRecipe,
+  commands: VmBackgroundCommands,
 ) {
-  const work = yield* makeVmWorkTools(place);
+  const work = yield* makeVmWorkTools(place, commands);
   const handle = yield* (yield* VmRuntime).loginVm(instanceId);
   const { token, end } = yield* (yield* VmLoginProcesses).start({
     instanceId,
@@ -284,6 +290,7 @@ const openLoginHome = Effect.fn("AcpVm.openLoginHome")(function* (
       ...login,
       stopCalls: work.stopCalls,
       projectInstructions: work.projectInstructions,
+      news: commands.news,
       // Its VM can end without a shutdown, and what an agent just wrote is on no disk yet.
       afterPrompt: handle.spawn({ command: ["sync"], cwd: VM_GUEST_HOME, env: {} }).pipe(
         Effect.flatMap(({ exit }) => exit),
@@ -369,7 +376,7 @@ const makeOpenInVm = Effect.fnUntraced(function* (
       const place = vmThreadPlace(thread);
       const handle = yield* workspace.prepare(place);
       const home: AgentHome =
-        recipe === undefined
+        recipe === undefined || session.commands === undefined
           ? {
               handle,
               command,
@@ -380,7 +387,7 @@ const makeOpenInVm = Effect.fnUntraced(function* (
               startsIn: place.folder,
               cwd: place.folder,
             }
-          : yield* openLoginHome(instanceId, place, command, recipe);
+          : yield* openLoginHome(instanceId, place, command, recipe, session.commands);
       const { login } = home;
       const wire = makeAcpVmWire({
         threadId: place.threadId,
@@ -595,6 +602,9 @@ const makeAdapterInVm = Effect.fn("AcpVm.makeAdapter")(function* (
     () => import("@t3tools/provider-acp-registry/server/adapter"),
   );
   const sessions = new Map<ThreadId, AcpVmSession>();
+  const recipe = (yield* VmLoginRecipes).get(instanceId);
+  const wakes: VmCommandWakes = new Map();
+  const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const files = yield* attachmentsOnly;
   const coordinator = yield* Effect.serviceOption(
     AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator,
@@ -606,7 +616,7 @@ const makeAdapterInVm = Effect.fn("AcpVm.makeAdapter")(function* (
     environment: {},
     // It would start T3's MCP bridge, which no guest is told of.
     selfInvocation: { command: "", entrypoint: undefined },
-    continuationRequests: yield* ProviderContinuationRequests.ProviderContinuationRequests,
+    continuationRequests,
     nativeLogging: (threadId: ThreadId) =>
       makeNativeLogger({ nativeEventLogger, provider: ACP_DRIVER_KIND, threadId }),
     makeRuntime: yield* makeOpenInVm(instanceId, settings, sessions),
@@ -648,7 +658,15 @@ const makeAdapterInVm = Effect.fn("AcpVm.makeAdapter")(function* (
             }),
         ),
       );
-      const session: AcpVmSession = { files: new Map(), processes: new Set() };
+      const background =
+        recipe === undefined
+          ? undefined
+          : yield* makeAcpVmCommands({ driver, input, vmId, wakes, continuationRequests });
+      const session: AcpVmSession = {
+        files: new Map(),
+        commands: background?.commands,
+        processes: new Set(),
+      };
       yield* Effect.acquireRelease(
         Effect.sync(() => sessions.set(input.threadId, session)),
         () =>
@@ -710,11 +728,8 @@ const makeAdapterInVm = Effect.fn("AcpVm.makeAdapter")(function* (
           Effect.forEach(session.processes, ({ sleep }) => sleep, { discard: true }),
         ),
       };
-      // Some of the runtime's properties are getters, which a spread would read only now.
-      return Object.defineProperties({} as ProviderAdapter.ProviderAdapterSessionRuntime, {
-        ...Object.getOwnPropertyDescriptors(runtime),
-        ...Object.getOwnPropertyDescriptors(inVm),
-      });
+      const runs = overrideRuntime(runtime, inVm);
+      return background === undefined ? runs : background.listIn(runs);
     }),
   } satisfies Adapter;
 });
@@ -763,6 +778,7 @@ const makeOwnRuns = Effect.fnUntraced(function* (
       ...known,
       stopCalls: Effect.void,
       projectInstructions: Effect.succeed(""),
+      news: Effect.undefined,
       afterPrompt: Effect.void,
       hideToken: (line: string) => line,
       end: Effect.void,

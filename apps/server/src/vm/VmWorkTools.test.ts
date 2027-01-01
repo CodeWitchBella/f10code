@@ -22,6 +22,7 @@ import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 
+import { makeVmBackgroundCommands } from "./VmBackgroundCommands.ts";
 import { VmThreadWorkspace } from "./VmThreadWorkspace.ts";
 import { makeVmWorkTools } from "./VmWorkTools.ts";
 
@@ -30,10 +31,8 @@ const threadId = ThreadId.make("thread-work-tools");
 const unused = () => Effect.die("not used by the work tools");
 
 /** Runs what the guest would with the host's tools, in a session that ends with its scope. */
-const hostGuest = (home: string): VmHandle => ({
-  vmId: VmId.make(threadId),
-  createdDisk: false,
-  spawn: Effect.fnUntraced(function* (input: VmCommand) {
+const hostGuest = (home: string): VmHandle => {
+  const spawn = Effect.fnUntraced(function* (input: VmCommand) {
     const [command = "", ...args] = input.command;
     const child = NodeChildProcess.spawn(command, args, {
       cwd: home,
@@ -65,14 +64,30 @@ const hostGuest = (home: string): VmHandle => ({
       exit: Effect.map(Deferred.await(ended), (code) => ({ code, signal: undefined })),
       kill: () => Effect.void,
     };
-  }),
-  spawnPersistent: unused,
-  exec: unused,
-  openPty: unused,
-  copyIn: unused,
-  copyInDirectory: unused,
-  pull: unused,
-});
+  });
+  return {
+    vmId: VmId.make(threadId),
+    createdDisk: false,
+    spawn,
+    spawnPersistent: (input) =>
+      Effect.gen(function* () {
+        const process = yield* spawn(input);
+        // Node tells of an exit only once all output was read.
+        yield* Effect.forkScoped(Stream.runDrain(process.stderr));
+        return {
+          ...process,
+          wake: Effect.succeed(true),
+          stillRuns: Effect.succeed(true),
+          idle: Effect.void,
+        };
+      }),
+    exec: unused,
+    openPty: unused,
+    copyIn: unused,
+    copyInDirectory: unused,
+    pull: unused,
+  };
+};
 
 const setup = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -81,12 +96,15 @@ const setup = Effect.gen(function* () {
   yield* fs.makeDirectory(folder);
   const handle = hostGuest(home);
   const scope = yield* Effect.acquireRelease(Scope.make(), (made) => Scope.close(made, Exit.void));
-  const tools = yield* makeVmWorkTools({
+  const commands = yield* makeVmBackgroundCommands({
     threadId,
-    vmId: VmId.make(threadId),
-    branch: "main",
-    folder,
-  }).pipe(
+    wakes: new Map(),
+    offer: () => Effect.void,
+    changed: Effect.void,
+    vmFailed: Effect.succeed(false),
+  });
+  const place = { threadId, vmId: VmId.make(threadId), branch: "main", folder };
+  const tools = yield* makeVmWorkTools(place, commands).pipe(
     Effect.provide(
       Layer.mergeAll(
         Layer.succeed(VmRuntime, {
@@ -128,11 +146,15 @@ const setup = Effect.gen(function* () {
     const result = yield* Effect.promise((signal) =>
       client.callTool({ name, arguments: input }, undefined, { signal }),
     );
-    const [content] = result.content as ReadonlyArray<{
+    const content = result.content as ReadonlyArray<{
       readonly text?: string;
       readonly mimeType?: string;
     }>;
-    return { text: content?.text ?? "", image: content?.mimeType, failed: result.isError === true };
+    return {
+      text: content.map((block) => block.text ?? "").join(""),
+      image: content[0]?.mimeType,
+      failed: result.isError === true,
+    };
   });
   return { fs, folder, tools, client, call, close: Scope.close(scope, Exit.void) };
 });
@@ -299,6 +321,14 @@ describe("VmWorkTools", () => {
       yield* life.died;
       assert.isTrue((yield* call("shell_stop", { id })).failed);
       assert.isTrue((yield* call("shell_output", { id: "../../etc" })).failed);
+
+      // The agent hears of an end with its next call, once.
+      yield* call("shell", { command: "sleep 0.3; exit 3", background: true });
+      const news = yield* call("shell", { command: "sleep 0.2; echo" }).pipe(
+        Effect.repeat({ until: ({ text }) => text.includes("no longer running"), times: 20 }),
+      );
+      assert.match(news.text, /[0-9a-f]{8} ended with exit code 3: "sleep 0.3; exit 3"/);
+      assert.notInclude((yield* call("shell", { command: "echo" })).text, "no longer running");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

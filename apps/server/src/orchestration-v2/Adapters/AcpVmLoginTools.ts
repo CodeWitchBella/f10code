@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
+import { VM_COMMANDS_ENDED } from "../../vm/VmBackgroundCommands.ts";
 import type { VmLoginRecipe } from "../../vm/VmLoginAgents.ts";
 
 /** The work tools' MCP server, as the agent knows it. */
@@ -59,6 +60,9 @@ const textContent = (content: unknown) =>
 const answerText = (content: ReadonlyArray<unknown> | undefined) =>
   (content ?? []).map((block) => textOf(fieldsOf(fieldsOf(block).content).text)).join("\n");
 
+/** At the end of the command's own output. */
+const EXIT_CODE = new RegExp(`\\(exit code (\\d{1,3})\\)(?:\\s*${VM_COMMANDS_ENDED}[^]*)?$`, "u");
+
 /** What a work tool's call shows beside its id and status. */
 const shownWork = (
   tool: string,
@@ -77,7 +81,7 @@ const shownWork = (
         : `${folder}/${named}`;
   const at = { locations: [{ path }] };
   const command = (line: string) => {
-    const code = /\(exit code (\d{1,3})\)$/u.exec(answer)?.[1];
+    const code = EXIT_CODE.exec(answer)?.[1];
     return {
       kind: "execute",
       title: line,

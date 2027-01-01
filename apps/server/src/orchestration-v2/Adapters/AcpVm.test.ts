@@ -639,6 +639,7 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
           calls,
           stopCalls: Effect.void,
           projectInstructions: Effect.succeed(""),
+          news: Effect.undefined,
           commands: undefined,
           defaultMode: undefined,
           explain: undefined,

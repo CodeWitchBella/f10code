@@ -114,6 +114,8 @@ interface AcpVmWireOptions {
     readonly stopCalls: Effect.Effect<void>;
     /** What the project tells agents, from its files in the thread's VM. */
     readonly projectInstructions: Effect.Effect<string>;
+    /** What happened since its last turn, for it to read after the user's message. */
+    readonly news: Effect.Effect<string | undefined>;
     readonly commands: VmLoginRecipe["commands"];
     readonly defaultMode: VmLoginRecipe["defaultMode"];
     readonly explain: VmLoginRecipe["explain"];
@@ -463,7 +465,19 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
       const kept = blocks.flatMap(
         (block) => guestBlock(block, options.files, hasTools, project, options.cwd) ?? [],
       );
-      return kept.length === blocks.length ? { ...picked, prompt: kept } : undefined;
+      if (kept.length !== blocks.length) return undefined;
+      // A command takes all that follows it for its own.
+      const news =
+        typedCommand(params) === undefined
+          ? yield* options.login?.news ?? Effect.undefined
+          : undefined;
+      return {
+        ...picked,
+        prompt:
+          news === undefined
+            ? kept
+            : [...kept, { type: "text", text: `\n\n(From T3 Code, not the user) ${news}` }],
+      };
     }
     return picked;
   });

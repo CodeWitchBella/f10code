@@ -302,7 +302,8 @@ such an agent runs in a VM of its own, one for each provider instance, and works
 `vm:prove:acp`'s own server has any yet, and no flag, setting or variable may add one.
 
 - **Nothing of a project runs there.** The protection is that the agent's own tools are off, so nothing a model writes is
-  executed beside the sign-in. Turning them off is the recipe's job. T3 Code ending an agent that reports a tool of its own is
+  executed beside the sign-in. Turning them off is the recipe's job. One that touches neither files nor programs, as a question to the
+  user, can stay on, named exactly and never by a pattern. T3 Code ending an agent that reports a tool of its own is
   an alarm: the tool may have run, and an agent that means harm doesn't report it. Models also ask for tools that don't exist.
   Where an agent's answer to those is known (`neverRan`), such a call waits for it instead of raising the alarm at once.
 - **OpenCode's rules are where nothing beats them.** It reads `/etc/opencode` as an administrator's config, above an account's, the
@@ -312,8 +313,12 @@ such an agent runs in a VM of its own, one for each provider instance, and works
   file add a command or a local MCP server are off, since both can run a program beside the sign-in. **Two ways stay open to whoever writes
   such a file:** a provider's `package`, which is code, and an `identities` command. Nothing in our VM writes one, but a sign-in can bring
   settings of its own: OpenCode's Console brings providers with packages, a `https://` origin a whole file. Offer neither before that is closed.
-- **Nothing works on after its turn.** An agent's typed command can end its turn at once and go on, where T3 Code sees no tool call and
+- **No agent works on after its turn.** An agent's typed command can end its turn at once and go on, where T3 Code sees no tool call and
   Stop does nothing. So the wire refuses those that the recipe doesn't name (`commands`).
+- **A background command belongs to the thread, not to the agent.** It runs in the thread's VM, so it holds that one awake and not the
+  login VM, and its end wakes the thread the way upstream's background work does
+  ([`VmBackgroundCommands.ts`](../../apps/server/src/vm/VmBackgroundCommands.ts)). The server's memory is all that knows of it, so
+  whatever ends the command, the VM or the server must also take it off the thread's list.
 - **The project's instructions are text from its VM,** marked as the project's. The agent's own search for such files is off: it would look in
   the wrong VM.
 - **The VM doesn't say which thread is asking.** Its threads share it, so each process has a token, which the proxy takes
@@ -323,8 +328,9 @@ such an agent runs in a VM of its own, one for each provider instance, and works
   The agent's stderr is dropped, since the host would log it.
 - **It never hibernates.** A sign-in renewed after a snapshot would be undone by restoring it, and most can be renewed once.
   For the same reason the VM writes to its disk every second: a database there calls a sign-in saved long before it is.
-- **Its memory is shared by all threads of the instance,** each with a process of its own, so a thread that no longer fits is
-  refused. Without that all of them crawl or die together.
+- **Its memory is shared by all threads of the instance,** each with a process of its own, which ends when its thread rests, and only the computer's memory limits it. It gives
+  back what its agents free, through a balloon device. A VM that hibernates must not get one without a look at its snapshots. Folders in memory
+  need a size of their own, since Linux would allow them half of the computer's memory.
 - **It outlives threads.** A deleted thread's VM takes its history with it, but the agent's is here, so the agent is asked to
   delete it. The disk goes when the user removes the instance, and only then: one that is missing from the settings can
   also be one whose entry didn't load. So nothing is deleted for being missing. A removal is written down before the settings
@@ -1191,7 +1197,8 @@ memory then belongs to one moment of its data disk.
 - **A restore resets vsock.** It drops guest agent connections and guest connections through the
   proxy socket (so does starting any snapshot, made or not: a VM that runs on after one reattaches
   its persistent processes), so an idle VM hibernates only when it has neither: agent connections hold runtime
-  leases, and the proxy counts connections, except ones that never sent anything (an HTTP client's
+  leases, a background command of a thread with a [login VM](#login-vms) holds one for some hours and then pauses with the VM, and the
+  proxy counts connections, except ones that never sent anything (an HTTP client's
   spare). A new channel across vsock must be counted the same
   way, or hibernation silently cuts it. The exception is a persistent process (a VM's Claude, Codex or ACP agent): its
   agent session is detachable, so it holds a lease only while awake and is reattached by id after
