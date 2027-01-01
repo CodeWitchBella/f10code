@@ -1,6 +1,6 @@
 # Running T3 Code in the background
 
-Run T3 Code as a background user service on Linux, macOS, or Windows so your host stays reachable without keeping a terminal open.
+Run T3 Code as a background user service on Linux so your host stays reachable without keeping a terminal open.
 
 ## Manage the service
 
@@ -15,7 +15,7 @@ Install the `t3` CLI first ([Command line](./install.md#command-line)), then run
 | Update to a newer release               | `t3 update`                                     |
 | Restart                                 | `t3 service restart`                            |
 | Stop and remove from startup            | `t3 service uninstall`                          |
-| Remove service, launcher, and downloads | `t3 uninstall` (keeps your data in `~/.t3`)     |
+| Remove service, launcher, and downloads | `t3 uninstall` (keeps your data in `~/.f10`)    |
 
 - Pairing codes are never written to logs; run `t3 pair` on the host to connect a device.
 - `t3 update` asks before restarting (pass `--yes` in scripts). Pin a version with `t3 update 0.0.42`, switch tracks with `--channel nightly` or `--channel stable` (it remembers your choice), or downgrade with `--allow-downgrade`. A server installed with apt is updated by apt instead ([Ubuntu](./install.md#ubuntu)).
@@ -23,32 +23,26 @@ Install the `t3` CLI first ([Command line](./install.md#command-line)), then run
 
 ## Use the desktop app on the same computer
 
-Only one server can use a T3 home at a time. If the service is already running when you open the desktop app, choose **Turn off and open**. This turns off **Settings → Environments → Local environment** and leaves the service running.
-
-If your projects don't appear, run `t3 pair` and add the link in **Settings → Environments**. To go back to the app's own server, run `t3 service uninstall`, then turn **Local environment** back on.
+The desktop app is a [Flatpak](./flatpak.md) with its own server and data, so both can run at once. To see the service's threads in the app, run `t3 pair` and add the link in **Settings → Environments**.
 
 ## Local network access
 
-On Linux, the server opens no network port, so there is nothing to turn on here and `--lan`, `--host` and Tailscale Serve options are refused. Other devices connect [end-to-end encrypted](./remote-access-encrypted.md#set-up-a-linux-server).
-
-On macOS and Windows, new services bind to localhost only. Run `t3 up --lan` (sets `T3CODE_LAN=true` in `service.env`) to listen on LAN and Tailscale addresses, for browsers that open the server's own page (F10 Code's apps [only connect end-to-end encrypted](./remote-access.md#pair-a-device)), or `t3 up --no-lan` to disable it. Anyone on that network can reach the port (gated by pairing). `T3CODE_HOST` overrides `T3CODE_LAN`. Hosted `app.t3.codes` needs an HTTPS address for the host, such as Tailscale HTTPS.
+The server opens no network port, so there is nothing to turn on here and `--lan`, `--host` and Tailscale Serve options are refused. Other devices connect [end-to-end encrypted](./remote-access-encrypted.md#set-up-a-linux-server).
 
 ## Configure the service environment
 
-Add `KEY=VALUE` entries to `service.env` in your T3 home directory (`~/.t3/service.env` by default). Values are literal (quote spaces or `#`; no shell expansion) and survive installs and updates.
+Add `KEY=VALUE` entries to `service.env` in your T3 home directory (`~/.f10/service.env` by default). Values are literal (quote spaces or `#`; no shell expansion) and survive installs and updates.
 
 ```dotenv
 T3CODE_LOG_LEVEL=Debug
 ```
 
 - `PATH`, `T3CODE_HOME`, `T3_BOOT_SERVICE_UNIT`, and `T3_SERVICE_LAUNCHER_CONTEXT` cannot be overridden here.
-- Run `t3 service restart` after editing (and `chmod 600 ~/.t3/service.env` if it holds secrets).
+- Run `t3 service restart` after editing (and `chmod 600 ~/.f10/service.env` if it holds secrets).
 
 ## Platform support
 
 - **Linux**: Requires systemd user services with lingering enabled so T3 Code starts at boot and survives logout.
-- **macOS**: Starts at login, stops at logout. Keep the Mac logged in and awake for unattended access. If agents can't read Desktop/Documents/Downloads, grant Full Disk Access to the `t3` path in `~/Library/LaunchAgents/com.t3tools.t3code.service.plist`. That path stays the same across updates, so the grant carries over; a service installed by an older version moves to it on its next update and needs the grant once more.
-- **Windows**: Runs windowless via Task Scheduler (`t3code-<domain>-<user>`) while signed in and auto-restarts on exit. Lock the screen instead of signing out for unattended access.
 
 ## Keep the server responsive under memory pressure (Linux)
 
@@ -88,7 +82,7 @@ Run `t3 service status` on the host to see the log path and health checks:
 | `linger-disabled`                      | Run `sudo loginctl enable-linger "$(id -un)"` (or `ssh -t your-server '...'`), then retry setup as your normal user. Never run T3 Code as root. |
 | `linger-unavailable`                   | Check `loginctl show-user "$(id -un)" --property=Linger` and verify `systemd-logind`.                                                           |
 | `user-manager-unavailable`             | Run `systemctl --user status` in a login session to verify systemd user support.                                                                |
-| `service-disabled` / `service-stopped` | Check the log and `systemctl --user status t3code.service`, then run `t3 service install`.                                                      |
+| `service-disabled` / `service-stopped` | Check the log and `systemctl --user status f10code.service`, then run `t3 service install`.                                                     |
 | `restart-pending`                      | Run `t3 service restart` to switch to the newly installed version.                                                                              |
 
 ## Reclaim database space

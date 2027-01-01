@@ -4,7 +4,7 @@
 
 No. A harness turns an LLM into an agent (tools, execution loop, and results)—like Claude Code's Agent SDK or Codex App Server. T3 Code drives those harnesses through one fast interface; it does not work without at least one installed agent.
 
-F10 Code runs Claude Code and Codex today, in [VMs](./vm-threads.md). The other agents T3 Code supports can't run threads yet. See [Provider setup](./install.md#providers). (Longer read: [What is a harness?](https://t3.gg/blog/post/what-is-a-harness))
+F10 Code runs Claude Code, Codex and [OpenCode](./providers-opencode.md) today, in [VMs](./vm-threads.md). The other agents T3 Code supports can't run threads yet. See [Provider setup](./install.md#providers). (Longer read: [What is a harness?](https://t3.gg/blog/post/what-is-a-harness))
 
 ## Why use T3 Code instead of Claude Code or the Codex app?
 
@@ -43,9 +43,7 @@ Open **Settings → Environments**, select the machine, and choose **Details**�
 
 ## Will I get banned for using my subscription?
 
-No. T3 Code stays within the TOS of Claude Code, Codex, Google Antigravity, Grok Build, and official ACP bindings.
-
-[OpenCode](./providers-opencode.md#accounts) can use accounts of several companies. Whether you may use yours there is between you and that company, so check its terms.
+F10 Code runs agents with your own account, and isn't made or endorsed by the companies behind them. Whether you may use your account this way is between you and that company, so check its terms. That goes for each account you sign [OpenCode](./providers-opencode.md#accounts) in with, too.
 
 ## Can I add a bunch of accounts for one provider?
 
@@ -53,7 +51,7 @@ T3 Code intentionally does not include an automatic multi-account switcher to av
 
 ## Can I use an API key or OpenRouter instead of a subscription?
 
-Yes. Add another provider instance in **Settings → Providers** with its own environment variables and endpoint (your subscription setup stays untouched). See [OpenRouter for Claude](./providers-claude.md#openrouter-and-local-routers) and [Providers](./install.md#providers).
+Yes. For an API key, add another provider instance in **Settings → Providers** (your subscription setup stays untouched). For OpenRouter, sign [OpenCode](./providers-opencode.md#accounts) in with an OpenRouter key: Claude and Codex threads can't use it, or another endpoint. See [Providers](./install.md#providers).
 
 ## Does T3 Code support local models?
 
@@ -71,7 +69,7 @@ Enable automatic cleanup in **Settings → Branches → Worktree cleanup**, or r
 
 ## Is there voice input?
 
-Yes—on-device speech on iOS, Android, and macOS 26+ desktop, or via a paired environment on web/desktop/mobile. See [Voice input](./voice-input.md).
+Yes—on-device speech on Android, or via a paired environment on web/desktop/mobile. See [Voice input](./voice-input.md).
 
 ## Does it work on Windows, Mac, and Linux?
 

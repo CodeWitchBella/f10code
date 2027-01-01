@@ -20,6 +20,6 @@ env -i PATH="$PATH" HOME="$(mktemp -d)" OP_SERVICE_ACCOUNT_TOKEN="$OP_SERVICE_AC
 
 ## Notes
 
-- **Agent scope**: Agents inherit the server's environment and can read any vault accessible to the service account—grant only vaults you're comfortable exposing to agents.
+- **Agent scope**: Agents in VMs don't get this token. Still, grant only the vaults T3 Code needs.
 - **Reference names**: Use item IDs if an item title contains characters outside letters, digits, spaces, `.`, `_`, and `-`.
 - T3 Code times out secret reads after 45 seconds.

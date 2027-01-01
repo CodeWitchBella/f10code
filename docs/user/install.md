@@ -6,7 +6,7 @@ T3 Code runs coding agents on your computer (or server) and lets you control the
 
 On Linux, F10 Code supports the latest Fedora and Ubuntu 26.04 or newer. The server and the desktop app run on x86-64 and ARM64. Its Linux builds are made on Ubuntu 26.04, and older distributions such as Ubuntu 24.04 aren't supported.
 
-You need Claude Code or Codex installed and signed in before starting a thread: they are the agents F10 Code runs today. You can launch F10 Code first and set one up from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
+You need Claude Code or Codex installed and signed in, or [OpenCode](./providers-opencode.md) added in the app, before starting a thread: they are the agents F10 Code runs today. You can launch F10 Code first and set one up from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
 
 ## Command line
 
@@ -111,7 +111,7 @@ Open **Settings → Providers**, select the environment, and enable the provider
 
 - **Command**: If a CLI isn't on the server's `PATH` (common with version managers), set **Command** in the provider's settings.
 - **Updates**: Select an outdated provider and click **Update** (supports Homebrew, mise `latest`, npm/pnpm/Yarn/Bun/Volta/Vite+, or the CLI's own updater; update Nix, Chocolatey, or pinned mise installs manually).
-- **Multiple instances**: Add extra provider instances for separate accounts, API keys, or custom endpoints (mark secret env vars as sensitive).
+- **Multiple instances**: Add extra provider instances for separate accounts or API keys (mark secret env vars as sensitive).
 
 ### Provider check timeouts
 

@@ -16,7 +16,7 @@ This installs for your user. To install for everyone on the computer, leave out 
 
 For Nightly, install `app.f10code.F10Code//nightly`. With both installed, `flatpak make-current --user app.f10code.F10Code nightly` picks the one your app launcher opens. Both share one data folder and one VM helper, so run only one at a time. F10 Code offers its updates in the sidebar like on other platforms, for the branch you installed: to follow the other track, install its branch. Installing the [VM helper](#vm-threads) also allows F10 Code to update itself, unless you already chose; to stop that, run `flatpak permission-set flatpak updates app.f10code.F10Code no`. Without the helper, the first in-app update asks you. On some desktops, such as Niri with GNOME's portal installed, Flatpak can't show that question, and F10 Code shows you the command that allows it instead. An update that needs new permissions can't install from the app: F10 Code shows the `flatpak update` command to run, and offers to restart once that's done. The command lists the new permissions and asks. `flatpak update` also works at any time, and applies the next time you start F10 Code.
 
-Then set up [VM threads](#vm-threads) and [Claude](#claude) or [Codex](#codex): no thread runs until the VM threads and one of the two are ready.
+Then set up [VM threads](#vm-threads) and [Claude](#claude), [Codex](#codex) or [OpenCode](./providers-opencode.md): no thread runs until the VM threads and one agent are ready.
 
 ## What the sandbox does
 
@@ -121,7 +121,7 @@ Install Codex and sign in from **Settings → Providers → Codex** or the Welco
 - A [managed policy](./managed-policy.md) set on your computer: the sandbox can't read it.
 - GitHub sign-in through `gh`; save a token in **Settings → Source control & issues** instead.
 - Importing projects and threads from your agents' history, on the Welcome page or in **Settings → Projects**. The sandbox's Claude starts with no history, and it can't open the folders yours names.
-- Importing cookies from other browsers, the `f10` command, the GNOME SnapShot extension, and devices on this computer in the Device panel.
+- Importing cookies from other browsers, the `f10` command, the [SnapShots](./snap-shot.md) helpers for GNOME, KDE, Hyprland and Niri, and devices on this computer in the Device panel.
 - **Open in**: opening files and folders of this computer in an editor or the file manager. The sandbox keeps F10 Code's server away from your desktop session, so F10 Code doesn't show these buttons; open the folder yourself. Before Linux 7.1, as on Ubuntu 26.04, the sandbox can't do that, so the buttons may show. Connected to another computer whose server isn't in the Flatpak, you still get that computer's editors.
 - Opening VM threads in Zed, for now.
 

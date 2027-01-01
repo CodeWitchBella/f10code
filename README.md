@@ -6,7 +6,7 @@
 
 <h1 align="center">F10 Code</h1>
 
-<p align="center">An unofficial fork of T3 Code that can run coding agents in VMs.</p>
+<p align="center">An unofficial fork of T3 Code that runs coding agents in VMs.</p>
 
 <p align="center">
   <a href="https://f10code.app"><strong>Download</strong></a> ·

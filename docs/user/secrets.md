@@ -1,12 +1,12 @@
 # Secrets
 
-Keep credentials in 1Password instead of storing raw values in T3 Code, and let agents request one-off secrets in a private card instead of chat history.
+Keep credentials in 1Password instead of storing raw values in T3 Code. Agents ask for credentials in a private card instead of the chat.
 
-> Note: **Settings → Secrets** is in preview and may not appear in every build. In-thread secret request cards from agents work everywhere.
+> Note: **Settings → Secrets** is a preview and off by default. To show it, start the server with `T3CODE_FEATURE_FLAGS=secret_providers` (for a background service, in [`service.env`](./background-service.md#configure-the-service-environment)). Cards from agents work without it.
 
 ## Connect 1Password
 
-Install and sign in to the [1Password CLI](https://developer.1password.com/docs/cli/) (`op`) on the **T3 Code server machine**. On headless or remote servers, use a [1Password service account](./secrets-1password-service-account.md) or [1Password Connect](./secrets-1password-connect.md) so `op` doesn't wait for desktop approval.
+Install and sign in to the [1Password CLI](https://developer.1password.com/docs/cli/) (`op`) on the **T3 Code server machine**. On headless or remote servers, use a [1Password service account](./secrets-1password-service-account.md) or [1Password Connect](./secrets-1password-connect.md) so `op` doesn't wait for desktop approval. The [Flatpak](./flatpak.md) doesn't include `op`.
 
 1. Open **Settings → Secrets → Add provider** (configured per environment).
 2. Enter a name and the 1Password account shorthand, sign-in address (without `https://`), or ID from `op account list`.
@@ -21,8 +21,4 @@ Credential fields in Settings (provider env vars, source control tokens, usage k
 
 ## When an agent asks for a secret
 
-When an agent calls `request_secret`, T3 Code displays a private card in the thread (web, desktop, and mobile) instead of asking you to paste into chat.
-
-- Enter a value (or pick a 1Password reference if configured and permitted) and click **Save securely**, or **Decline**.
-- Values never appear in conversation history. For T3 tools, the secret is passed directly without exposing it to the agent; for shell commands, the card tells you that the value is written to a private temporary file readable by the agent's commands for ~24 hours.
-- An agent in a VM thread asks for a credential for one host instead. T3 Code [adds it to requests outside the VM](./vm-threads.md#when-an-agent-asks-for-a-credential), so the VM sees it only if that host sends it back in the text of an answer.
+An agent in a VM thread can ask for a credential for one host. You answer in a card in the thread (web, desktop, and mobile), and the value never appears in the conversation. T3 Code [adds it to requests outside the VM](./vm-threads.md#when-an-agent-asks-for-a-credential), so the VM sees it only if that host sends it back in the text of an answer.

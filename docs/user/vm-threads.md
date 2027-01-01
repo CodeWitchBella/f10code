@@ -184,7 +184,7 @@ A thread is a VM thread from creation to deletion; it can't move into or out of 
 Other ways to start one. A request for a worktree becomes a new branch in a VM, and one for the project checkout an existing branch in a VM:
 
 - **Scheduled tasks**: in **Settings → Scheduled tasks**, set a task's workspace to **New branch** or **Existing branch**.
-- **Agents outside T3 Code**: [agents you connect](./outside-agents.md) can start one with `t3_thread_launch` or schedule one with `schedule_task`. Agents in VM threads can [delegate tasks](./subagents.md#delegation-in-a-vm) within their VM or to a new one, but not start other threads.
+- **Agents in VM threads**: They can [delegate tasks](./subagents.md#delegation-in-a-vm) within their VM or to a new one, but not start other threads.
 
 ### Threads from before
 
@@ -441,7 +441,7 @@ To end everything running in a VM but keep its disk, choose **Stop VM…** from 
 
 Archiving a VM thread stops its VM the same way, ending a turn that's still running, and keeps its disk. After you unarchive the thread, the next turn or terminal starts the VM fresh, with the agent's files as it left them.
 
-**Delete VM…**, in the same menus, removes the VM and its disk, so uncommitted or unpushed work in the VM is lost, and credentials you [gave it](#when-an-agent-asks-for-a-credential) are deleted. The conversation stays: the next message or terminal creates a fresh VM from the thread's branch as last pushed, or [saved](#save-work-without-pushing) (before that, from where the thread started), and Claude continues the same conversation. Earlier turns' diffs go with the disk, and rewinding to an earlier message then keeps only the conversation, not the files. You can't delete a VM while the agent works in it; stop the turn first. An open terminal on the VM closes.
+**Delete VM…**, in the same menus, removes the VM and its disk, so uncommitted or unpushed work in the VM is lost, and credentials you [gave it](#when-an-agent-asks-for-a-credential) are deleted. The conversation stays: the next message or terminal creates a fresh VM from the thread's branch as last pushed, or [saved](#save-work-without-pushing) (before that, from where the thread started), and Claude continues the same conversation. Earlier turns' diffs go with the disk. You can't delete a VM while the agent works in it; stop the turn first. An open terminal on the VM closes.
 
 Deleting the thread deletes its VM as well.
 
@@ -454,10 +454,12 @@ These features act on files or processes on the host, so web and desktop mark th
 - Devices, and T3 Code's browser tools for the agent. You can [open the VM's servers](#open-a-vms-servers) yourself.
 - Git status, branch switching, **Commit & push**, **Create PR**, and opening the thread in an editor other than [Zed](#open-a-vm-in-zed).
 - **Move to project…**.
+- Uncommitted changes, the whole branch and single commits in the Diff pane, which shows [turns](./diffs.md).
+- **Revert files too**, when you edit an earlier message. The conversation goes back, the files don't.
 
 A VM thread's **Files** panel, and its file search, appear once its VM has the thread's branch. A new thread's Git actions also leave out what only worked for threads on your machine.
 
-The agent of a VM thread can't use T3 Code tools other than [those above](#what-a-vm-thread-isolates), or MCP servers you haven't [allowed](#mcp-servers). Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
+The agent of a VM thread can't use T3 Code tools other than [those above](#what-a-vm-thread-isolates), or MCP servers you haven't [allowed](#mcp-servers). Its composer offers nothing that points at the host: `@` lists no projects or machines, and only threads that run in VMs, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
 
 The mobile app can change a thread's [access](#access), but VM settings and the other VM controls are on web and desktop. Threads you start from it run in VMs like any other. It shows VM threads without the VM badge. Its **Files** view, `@` search and terminals are the VM's, and like web it offers no commits, pushes or branch switching for them. Editing a VM scheduled task there keeps it a VM task.
 

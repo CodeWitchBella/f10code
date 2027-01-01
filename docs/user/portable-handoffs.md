@@ -1,6 +1,6 @@
 # Context in portable handoffs
 
-When you switch providers mid-thread, continue after a portable restart, or fork a thread the provider cannot resume natively, T3 Code transfers a budgeted selection of conversation history to the new provider session.
+When a thread has to go on in a new session of its agent, because the old one can't be resumed, T3 Code transfers a budgeted selection of conversation history to the new session.
 
 ## What transfers
 

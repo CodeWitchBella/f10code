@@ -1,5 +1,7 @@
 # Grok Build
 
+> **In F10 Code, Grok Build doesn't run yet.** Agents run only in [VMs](./vm-threads.md), and so far those are Claude, Codex and OpenCode. This page describes how it works in T3 Code.
+
 Run Grok Build locally in T3 Code through the bundled Cursor SDK.
 
 ## Prerequisites and sign-in

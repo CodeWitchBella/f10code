@@ -1,26 +1,12 @@
 # Custom frontends on desktop
 
-Try an agent’s UI changes in your everyday F10 Code window, or use a build of your own fork. Switching frontends reloads the window. Your servers and running agents keep working, and the desktop app keeps its connections and preferences. Save any unsent work first.
+Try UI changes in your everyday F10 Code window, or use a build of your own fork. Switching frontends reloads the window. Your servers and running agents keep working, and the desktop app keeps its connections and preferences. Save any unsent work first.
 
 > **Only use code you trust.** A custom frontend runs with your desktop permissions. It can read conversations, access connected environments and run commands. That includes changes made later by agents and other contributors.
 
-## Watch your agent’s edits live
-
-If your agent is editing F10 Code on the same machine as your desktop app, paste this into its thread.
-
-```text
-I want to see your UI edits live in my running F10 Code desktop app.
-Reuse the Vite server for the worktree you're editing, or start one
-with `vp run dev:web` from that worktree's root. Don't start a backend.
-Send me the exact Local URL as soon as Vite is ready, and keep Vite
-running while you work.
-```
-
-**If you’re an agent following this guide**, send the URL with instructions to open **View → Use Custom Frontend…** in the desktop app, paste the URL, and choose **Trust and Use** if the user trusts the checkout. For [Tailscale or LAN](#connect-over-tailscale-or-a-lan), also send the fingerprint when it appears in the server terminal so the user can compare it before confirming.
-
 ## Choose a frontend
 
-Open **View → Use Custom Frontend…** in the desktop app. On Windows and Linux, tap **Alt** to show the menu. Paste a development server URL or a build folder path, then choose **Trust and Use**. F10 Code remembers this choice on this device.
+Open **View → Use Custom Frontend…** in the desktop app. Tap **Alt** to show the menu. Paste a development server URL or a build folder path, then choose **Trust and Use**. F10 Code remembers this choice on this device.
 
 - **Live edits** — In a compatible F10 Code checkout, run `vp run dev:web` and paste the **Local** URL. React and CSS changes usually appear without a page reload. Changes outside a component can reload the whole window.
 - **Built files** — Paste the full path to the folder containing `index.html`, such as `~/projects/f10code/apps/web/dist`, or choose **Browse…**. F10 Code watches the folder and reloads when the build changes.
@@ -49,7 +35,7 @@ Keep these parts of the web app intact when customizing it.
 
 ## Keep your fork up to date
 
-Bring your fork up to date whenever F10 Code updates, or when you want its latest changes. Copy the version from **About F10 Code** and paste this into an agent thread in your fork.
+Bring your fork up to date whenever F10 Code updates, or when you want its latest changes. Copy the version from **About F10 Code** and give this to an agent that works in your checkout, such as Claude Code or Codex in your terminal.
 
 ```text
 Update my F10 Code fork to match the desktop app I have installed,

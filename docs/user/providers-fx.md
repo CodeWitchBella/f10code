@@ -1,5 +1,7 @@
 # fx
 
+> **In F10 Code, fx doesn't run yet.** Agents run only in [VMs](./vm-threads.md), and so far those are Claude, Codex and OpenCode. This page describes how it works in T3 Code.
+
 Run [fx](https://fx.sh) in T3 Code using the fx login and backends configured on your server machine. Requires **fx 0.0.13+** (macOS 15+ for releases after 0.0.13).
 
 ## Set up and update

@@ -2,13 +2,11 @@
 
 > Agents run only in [VMs](./vm-threads.md), and a VM gets only the project folder's own repository. A project folder that isn't a Git repository can't start threads.
 
-A single T3 Code project can span multiple Git repositories so one thread can read and edit all of them. This supports:
+A single T3 Code project can span multiple Git repositories. Old threads that ran on your machine could work in all of them. Such a project can be:
 
 - A plain folder containing multiple repositories (e.g. `shop/api` and `shop/web`)
 - A repository paired with external sibling repositories anywhere on disk
 - A repository with Git submodules
-
-The project folder itself does not need to be a Git repository.
 
 ## Discovery and configuration
 
@@ -23,11 +21,11 @@ T3 Code automatically discovers every Git repository inside the project folderâ€
 }
 ```
 
-- **Submodules**: A VM starts without them. Modified submodules in the project folder appear as their own repository for diffs and Git actions, while the parent shows the updated pin.
+- **Submodules**: A VM starts without them. Modified submodules in the project folder appear as their own repository for Git actions in old threads, while the parent shows the updated pin.
 
 ## Review, commit, and open pull requests
 
-- **Turn diffs**: Each turn groups changed files by repository. In the Diff pane (web/desktop), **Uncommitted**, **Changes**, and **Commits** read one repository at a time via the repository picker. See [Review turn changes](./source-control.md#review-turn-changes).
+- **Turn diffs**: Each turn groups changed files by repository. In the Diff pane of an old thread (web/desktop), **Uncommitted**, **Changes**, and **Commits** read one repository at a time via the repository picker. See [Review turn changes](./source-control.md#review-turn-changes).
 - To commit, push, or open a PR from an old thread that ran on your machine, on web and desktop, [turn on Git actions](./source-control.md#show-git-actions) and expand a repository. If the list is hidden, turn on **Repositories** too. On mobile, open **Git controls**. Use **Other repositoriesâ€¦** to include untouched repos. PRs link under their own repository.
 
 ## Worktree threads
@@ -44,7 +42,6 @@ Folders that such a command made stay on disk, and storage cleanup lists them as
 2. Delete the folder.
 3. Run `git worktree prune` in each of the project's repositories.
 
-## Rewind and limits
+## Limits
 
-- **Rewind**: Restores every repository with an earlier snapshot. Plain-folder files outside repositories and repositories with no earlier snapshot keep their current contents (the rewind reports any skipped repos).
 - **Limits**: Git actions run one repository at a time; only the project folder's `t3.json` is read; the Diff pane repository picker and plain-folder base branch field are web/desktop only.

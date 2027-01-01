@@ -13,5 +13,3 @@ Each terminal retains up to **5,000 lines** and **8 MiB** of scrollback on the s
 | Select all retained output | `Cmd+A`                            | `Ctrl+Shift+A` (`Ctrl+A` stays shell home)   |
 | Paste                      | `Cmd+V`                            | `Ctrl+V` on Windows, `Ctrl+Shift+V` on Linux |
 | Next / previous terminal   | `Cmd+Shift+]` / `Cmd+Shift+[`      | `Ctrl+Alt+]` / `Ctrl+Alt+[`                  |
-
-On iOS/iPadOS, long-press the terminal to paste or choose **Select Text**.

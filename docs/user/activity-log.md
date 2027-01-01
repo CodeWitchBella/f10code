@@ -6,7 +6,7 @@ The activity log shows what an agent is doing during a turn—shell commands, fi
 
 - Expand a summary group on web and desktop to inspect commands, tool inputs, status, and exit codes.
 - Expand an individual tool call to view its output. Running commands stream live, showing the most recent output for long logs.
-- Select **Open diff** on a file change to review the edit.
+- To review what a turn edited, open its [diff](./diffs.md).
 
 ## Hide tool calls
 

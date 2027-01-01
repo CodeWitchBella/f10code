@@ -1,5 +1,7 @@
 # Pi
 
+> **In F10 Code, Pi doesn't run yet.** Agents run only in [VMs](./vm-threads.md), and so far those are Claude, Codex and OpenCode. This page describes how it works in T3 Code.
+
 Run your existing [Pi](https://pi.dev) (**0.84.3+**, Node.js **22.19+**) installation in T3 Code while keeping Pi's models, auth, extensions, skills, and native session history.
 
 ## Set up Pi

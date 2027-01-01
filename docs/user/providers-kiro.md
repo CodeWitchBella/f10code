@@ -1,5 +1,7 @@
 # Kiro
 
+> **In F10 Code, Kiro doesn't run yet.** Agents run only in [VMs](./vm-threads.md), and so far those are Claude, Codex and OpenCode. This page describes how it works in T3 Code.
+
 Run the [Kiro CLI](https://kiro.dev/docs/cli/) (V3 engine) in T3 Code with your Kiro account, custom agents, steering, hooks, and MCP config.
 
 ## Set up Kiro

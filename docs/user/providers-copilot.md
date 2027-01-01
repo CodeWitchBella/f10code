@@ -1,5 +1,7 @@
 # GitHub Copilot
 
+> **In F10 Code, GitHub Copilot doesn't run yet.** Agents run only in [VMs](./vm-threads.md), and so far those are Claude, Codex and OpenCode. This page describes how it works in T3 Code.
+
 Run the [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli) on your T3 Code server with your Copilot plan. GitHub Copilot is disabled by default.
 
 ## Set up GitHub Copilot

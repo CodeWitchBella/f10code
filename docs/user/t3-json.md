@@ -68,13 +68,13 @@ Import `t3.json` scripts or define local actions in **Settings → Projects → 
 | Field                 | Description                                                                                                                                                           |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `name`                | Display name in the actions menu.                                                                                                                                     |
-| `command`             | Shell command run in a T3 terminal at the project root.                                                                                                               |
+| `command`             | Shell command run in the thread's VM, in `/workspace`.                                                                                                                |
 | `icon`                | `"play"` (default), `"test"`, `"lint"`, `"configure"`, `"build"`, or `"debug"`.                                                                                       |
 | `runOnWorktreeCreate` | Runs in a new thread's VM before the agent's first turn. See [Actions that run by themselves](./vm-threads.md#actions-that-run-by-themselves).                        |
 | `async`               | For `runOnWorktreeCreate` only: `true` (default) starts the agent immediately; `false` waits for the script to finish first, and doesn't start the agent if it fails. |
 | `stopOnSettle`        | Stops this action's terminal and child processes when its thread settles.                                                                                             |
 | `runOnSettle`         | Runs in the thread's VM whenever the thread settles, for up to 5 minutes. Settle scripts run one at a time across the server.                                         |
-| `previewUrl`          | Opens this URL in the in-app browser when the script runs (desktop only).                                                                                             |
+| `previewUrl`          | URL that `autoOpenPreview` opens in the in-app browser.                                                                                                               |
 | `autoOpenPreview`     | Automatically opens the browser panel at `previewUrl` on script start.                                                                                                |
 
 > Note: In multi-repo projects, only the project folder's `t3.json` is read—nested repo `t3.json` files are ignored.

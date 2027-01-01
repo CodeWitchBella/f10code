@@ -4,16 +4,16 @@ On your first V2 launch, T3 Code automatically copies your V1 database (`state.s
 
 ## What migrates
 
-- **Included**: Thread metadata (title, project, provider/model, modes, branch/worktree, archive/settle/snooze/pin state, linked PR), user/assistant messages, timestamps, and supported attachments. On desktop, first launch also copies V1 stashed prompts, drafts, layout, and theme (browser cookies/caches do not carry over).
+- **Included**: Thread metadata (title, project, provider/model, modes, branch/worktree, archive/settle/snooze/pin state, linked PR), user/assistant messages, timestamps, and supported attachments.
 - **Not included**: Live provider sessions, old run records, checkpoints/diffs, tool activity, approvals, and proposed plan history.
 
-## Continuing a migrated thread
+## Continuing the work
 
-Sending your first message starts a fresh provider session using the [portable handoff budget](./portable-handoffs.md). Omitted text remains saved in the thread and readable by the agent, though for long or critical threads it's worth restating key constraints—or starting a fresh thread with a short summary.
+You can read a migrated thread but not continue it: it ran on your machine, and agents run only in [VMs](./vm-threads.md). Start a new thread with a short summary of what matters.
 
 ## Keeping a recovery copy
 
-T3 Code does not have a whole-thread export command. Before a major server update, stop the server and back up your `userdata` directory (`~/.t3/userdata` by default, or `<base-dir>/userdata`).
+T3 Code does not have a whole-thread export command. Before a major server update, stop the server and back up your `userdata` directory (`~/.f10/userdata` by default, or `<base-dir>/userdata`).
 
 If a migrated transcript is missing, inspect your backup read-only without pointing a server at it:
 

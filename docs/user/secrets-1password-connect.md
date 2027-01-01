@@ -22,6 +22,6 @@ env -i PATH="$PATH" HOME="$(mktemp -d)" OP_CONNECT_HOST="$OP_CONNECT_HOST" OP_CO
 
 ## Notes
 
-- **Agent scope**: Agents inherit the server's environment and can read any vault accessible to the Connect token—grant only vaults you're comfortable exposing to agents.
+- **Agent scope**: Agents in VMs don't get this token. Still, grant only the vaults T3 Code needs.
 - **Reference names**: Use item IDs if an item title contains characters outside letters, digits, spaces, `.`, `_`, and `-` (e.g. colons).
 - `op` over Connect supports `op read` (not `op vault list`), and T3 Code times out secret reads after 45 seconds.

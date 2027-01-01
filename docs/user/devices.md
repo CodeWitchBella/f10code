@@ -2,6 +2,8 @@
 
 Stream and interact with live iOS Simulators, Android Emulators, and physical Android devices right beside a thread.
 
+> Neither agents nor you can open devices in [VM threads](./vm-threads.md), the only threads F10 Code starts, yet.
+
 ## Open a device
 
 Open the right panel in a project thread and choose **Device** (first-time setup starts the device hub and checks iOS/Android tools).
@@ -13,23 +15,19 @@ Open the right panel in a project thread and choose **Device** (first-time setup
 
 ## Host prerequisites
 
-Devices run on the environment's server machine (or an SSH/Simlock device host):
+Devices run on the environment's server machine, except with the [Flatpak](./flatpak.md#not-in-the-flatpak), or on an SSH/Simlock device host:
 
-- **iOS Simulators**: macOS with Xcode.
+- **iOS Simulators**: A Mac with Xcode, as an [SSH device host](#ssh-device-hosts).
 - **Android Emulators**: Android SDK Platform-Tools, Android Emulator, Command-line Tools (latest), an AVD created in Android Studio, and `ffmpeg` with `libx264` on `PATH` (or `SERVE_EMU_FFMPEG`). Set `ANDROID_HOME` for custom SDK paths.
 - **Physical Android devices**: SDK Platform-Tools only (no `ffmpeg`). Enable **USB debugging** (and **USB debugging (Security settings)** on Xiaomi devices), or pair wirelessly via `adb pair <addr>:<pairing-port>` then `adb connect <addr>:<port>`.
 
 Restart the environment server after installing SDK tools or changing `PATH` / `SERVE_EMU_FFMPEG`.
 
-On macOS and Windows, T3 Code requests the host GPU for smoother Android emulator graphics. If the emulator fails to start or shows a black screen, set `EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS="-gpu auto"` on the host to restore automatic selection. Restart the environment server (for SSH devices, turn device support off and on), then power off and restart any running emulator.
-
-## Agents and devices
-
-Neither agents nor you can open devices in [VM threads](./vm-threads.md), the only threads F10 Code starts, yet.
+On a Mac, T3 Code requests its GPU for smoother Android emulator graphics. If the emulator fails to start or shows a black screen, set `EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS="-gpu auto"` on that Mac to restore automatic selection. Turn device support off and on, then power off and restart any running emulator.
 
 ## Remote connections
 
-Device video streams through the environment server. Live video requires HTTPS or `localhost`—plain HTTP remote origins fall back to still images on iOS and disable video on Android (except Expo Simulators).
+Device video streams through the environment server.
 
 ## SSH device hosts
 

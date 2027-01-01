@@ -1,9 +1,9 @@
 # Welcome page
 
-The Welcome page runs on a fresh local installation to help you verify an agent, optionally import existing projects, and connect the mobile app. Only one ready agent is required to start.
+The Welcome page runs on a fresh local installation to help you verify an agent and connect the mobile app. Only one ready agent is required to start.
 
 - Reopen it anytime from **Settings → About → Welcome page → Open**.
-- To import more projects later, open **Settings → Projects → Import projects**. It scans the environment shown there and opens the full project list; pick another environment in Settings to import from it.
+- To import projects on a server installed with apt or `install.sh`, connect to it and open **Settings → Projects → Import projects**. It scans the environment shown there and opens the full project list; pick another environment in Settings to import from it. The [Flatpak](./flatpak.md#not-in-the-flatpak) can't see your agents' history.
 - The hosted web app skips this page and shows how to pair it with your computer instead.
 
 ## Agents
@@ -21,7 +21,7 @@ Agents run only in VMs, and only Claude, Codex and [OpenCode](./providers-openco
 - **Outdated**: **Update** opens the agent's page in **Settings → Providers**.
 - **From a chat**: When an agent is not installed or not signed in, its banner offers **Set up**, which opens this page with that agent's setup started.
 
-Projects and the phone open once one agent is ready. Click **Start** then, or **Start without an agent** to enter the app immediately.
+The phone section opens once one agent is ready. Click **Start** then, or **Start without an agent** to enter the app immediately.
 
 To use agents only on other computers, skip the setup here: click **Start without an agent**, then add those computers in **Settings → Environments**.
 
@@ -42,9 +42,3 @@ The section needs permission to manage this computer's authorized clients, and i
 ## Privacy
 
 F10 Code loads a few things that are nice to have, such as website icons. The Welcome page links to the setting that turns them off; see [Non-essential connections](./telemetry.md#non-essential-connections).
-
-## Projects
-
-T3 Code scans directories used by Claude Code and Codex. After you press **Find my projects**, the Welcome page remembers that choice on this device until setup is finished.
-
-Git repositories active in the last 30 days with at least three conversations are pre-selected (excluding already-added projects, Codex scratch directories, and `Downloads`). Use **Review all** to customize the selection. Only the projects are added, not their conversations: those ran on your machine, and agents run only in VMs.

@@ -6,7 +6,6 @@ Drive T3 Code from your phone, browser, or another desktop app while your agents
 
 - **Desktop host**: [Turn on encrypted connections](./remote-access-encrypted.md#turn-it-on). Closing the desktop app's last window stops its local server unless you turn on **Settings → Labs → Keep running in tray**; then F10 Code keeps running until you choose **Quit** from the tray icon. It needs a desktop with a system tray. For unattended access, install the server instead.
 - **Linux server**: It opens no network port; other devices connect end-to-end encrypted. Pair [over SSH](#pair-over-ssh) from the desktop app, which offers to set the server up, or [set it up in a terminal](./remote-access-encrypted.md#set-up-a-linux-server) and run `t3 pair`.
-- **Server on macOS or Windows**: Run `t3 up` (or `t3 up --yes` for non-interactive scripts). Check status with `t3 status [--json]`.
 - **Other devices**: Pair each one with the host as described below.
 
 ### Name your environments
@@ -17,7 +16,7 @@ Environments use their machine's name. To rename one on every device, choose **R
 
 F10 Code's apps only connect to other computers end-to-end encrypted. On the host, [create an encrypted pairing link](./remote-access-encrypted.md#pair-a-device), then scan its QR code on the other device, or open the link there (or paste it in **Settings → Environments → Add environment**) and type its code. It works on a LAN, over Tailscale and across the internet. Paired devices stay signed in while active; sessions unused for 30 days must re-pair.
 
-F10 Code refuses a plain address and code, or a pairing link that leads to a plain address, before it sends anything. That includes T3 Code servers, which don't offer encrypted connections: use T3 Code's own apps for those. A server's own page in a browser, such as one you open at `http://localhost`, still signs in to that server with its own pairing link.
+F10 Code refuses a plain address and code, or a pairing link that leads to a plain address, before it sends anything. That includes T3 Code servers, which don't offer encrypted connections: use T3 Code's own apps for those.
 
 ### Environments saved with a direct connection
 
@@ -41,16 +40,10 @@ In the desktop app, open **Settings → Environments → Add environment → SSH
 
 ## Browser on a remote environment
 
-In [VM threads](./vm-threads.md), the only threads F10 Code starts, tabs show [the VM's servers](./vm-threads.md#open-a-vms-servers) and are always streamed. Local loading, port forwarding and the preview tunnel don't apply to them.
+In [VM threads](./vm-threads.md), the only threads F10 Code starts, tabs show [the VM's servers](./vm-threads.md#open-a-vms-servers) and are always streamed. They can't be loaded locally or forwarded.
 
-Browser tabs belong to the host environment so you and your agents share them from any device.
-
-- **Streaming & local loading**: Web and mobile stream tabs from the host. In the desktop app, tabs you open for a remote environment load locally while routing `localhost` requests to the host over the **preview tunnel** (so element picker and annotations work locally).
-- **Port forwarding (desktop)**: Forward any remote host port to your local `localhost` via the thread's **Servers** list or **Forwarded ports** in the command palette (`Cmd/Ctrl-click` forwards and opens in your browser).
-- **Open on this device (mobile)**: Tap **Open on this device** on a streamed `localhost` tab or long-press a `localhost` link in chat for native touch scrolling.
-- **Disable preview tunnel**: Turn off **Settings → Sharing & access → Preview tunnel** on the host (or via [managed policy](./managed-policy.md#other-capabilities)) to disable port forwarding and **Open on this device** (streamed tabs continue working).
-- **Take control**: Click **Take control** before typing into an agent's tab, and release control when done.
-- **Local servers**: T3 Code lists listening ports from your terminals and agents as `http://localhost:<port>` (set a script's **Preview URL** for HTTPS or subpaths). Disable discovery with `T3CODE_PORT_DISCOVERY=0`.
+- **Port forwarding (desktop)**: To reach a port of the remote computer itself, type its number in the command palette's **Forwarded ports**. It opens on your own `localhost`.
+- **Disable port forwarding**: Turn off **Settings → Sharing & access → Preview tunnel** on the host, or use a [managed policy](./managed-policy.md#other-capabilities).
 
 ### Browser host setup
 
@@ -60,7 +53,7 @@ The first server browser tab downloads ~120 MB headless Chromium (shared with [H
 f10 browser setup
 ```
 
-It prints the commands that need root; run those. They install an AppArmor profile for Chrome's sandbox, missing libraries and fonts. Never run the T3 server as root (Chrome's sandbox rejects root); if sandboxing is impossible on your host, set `T3CODE_SERVER_BROWSER_SANDBOX=0` in the server environment and restart.
+It prints the commands that need root; run those. They install an AppArmor profile for Chrome's sandbox, missing libraries and fonts. Never run the T3 server as root (Chrome's sandbox rejects root).
 
 ## Link another environment
 
@@ -76,13 +69,13 @@ The page covers every environment at once. It lists each client once, with when 
 
 Open a device to revoke it on every environment shown that lists it and that you can manage. **Sign out all other clients** signs out every client except this one and ends unused pairing links. It leaves out computers you reach over an [encrypted connection](./remote-access-encrypted.md): their own page lists their devices and guests.
 
-- **Scoped tokens**: Pass `--scope <scope>` (repeatable) to `t3 pair`, `t3 auth pairing create`, or `t3 auth session issue` to restrict permissions (e.g. `orchestration:read`, `source-control:write`, `filesystem:read`, `filesystem:write`, `terminal:operate`). On Linux, `t3 auth pairing create` is refused: use `t3 pair`. Re-pair with a fresh link to change an existing client's scopes.
+- **Scoped tokens**: Pass `--scope <scope>` (repeatable) to `t3 pair` or `t3 auth session issue` to restrict permissions (e.g. `orchestration:read`, `source-control:write`, `filesystem:read`, `filesystem:write`, `terminal:operate`). Re-pair with a fresh link to change an existing client's scopes.
 - Treat pairing URLs and codes as passwords—never paste them into logs or screenshots.
 
 ## Desktop app as a remote only
 
-Switch off **Settings → Environments → Local environment** in the desktop app to run with no local server, WSL backend, or incoming connections while continuing to drive remote hosts (if a local background service uses the same T3 home, **Open in** still works locally).
+Switch off **Settings → Environments → Local environment** in the desktop app to run with no local server or incoming connections while continuing to drive remote hosts.
 
 ## Troubleshooting
 
-When a machine does not connect, open **Settings → Environments**, select it, and choose **Details**: the first failed check names the cause. See [Outside agents](./outside-agents.md) for MCP connections.
+When a machine does not connect, open **Settings → Environments**, select it, and choose **Details**: the first failed check names the cause.

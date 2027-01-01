@@ -21,17 +21,12 @@ The composer renders Markdown live as you type and reveals raw markers when your
 Attach up to **100 files** per message:
 
 - **Images**: Up to 10 MiB each, 80 MiB total per message. HEIC/HEIF photos are converted to JPEG, and oversized photos are resized automatically.
-- **Other files (including videos)**: Up to 50 MiB each (subject to environment limits). On web and desktop, files can be up to 2 GiB each when the environment is on this computer, or when you reach it over an [encrypted connection](./remote-access-encrypted.md) or directly over Tailscale. Video attachments pass a file path; only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos natively to Gemini models.
+- **Other files (including videos)**: Up to 50 MiB each (subject to environment limits). On web and desktop, files can be up to 2 GiB each when the environment is on this computer, or when you reach it over an [encrypted connection](./remote-access-encrypted.md). Video attachments pass a file path.
 
 Files upload to the environment's machine as soon as you attach them, and all uploads must finish before sending. Provider and model limits still apply.
 
 - **Web and desktop**: Drag, paste, or pick files. Reloading before an upload finishes requires re-attaching.
 - **Mobile**: Pick files, share into T3 Code via the system share sheet, or drag images in Android split screen.
-
-In the desktop app, when the thread's environment runs on this computer, drag a
-folder onto the composer or choose **Folder…** from the attach button to add its
-path. Nothing is uploaded, so there is no size limit; the agent reads the folder
-in place.
 
 See [images and videos](#images-and-videos-in-messages) for previewing and saving media.
 
@@ -58,7 +53,7 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 ## Custom models and defaults
 
 - **Remembered defaults**: T3 Code remembers your last provider, model, and options for new threads. A project's configured model overrides this. Leaving reasoning level or service tier unset uses the provider's default.
-- **Custom models**: Add unlisted models under **Models** on a provider's page in **Settings → Providers** (not supported for Antigravity, which uses its account catalog).
+- **Custom models**: Add unlisted models under **Models** on a provider's page in **Settings → Providers**.
 - **Rename a built-in model across all clients**: Add an entry in the server's `userdata/settings.json`:
 
 ```json
@@ -89,14 +84,11 @@ After a turn completes, the empty composer shows a predicted next message (tab c
 
 - Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss. On mobile, type a space in the empty composer to accept.
 - Each suggestion uses one cached request against your plan's usage. Predictions never run tools.
-- Open threads may need a restart to pick up a change to the setting. Codex needs CLI version 0.165+ (update in **Settings → Providers**).
+- Open threads may need a restart to pick up a change to the setting.
 
 ## Edit an earlier prompt
 
-On web and desktop, select **Edit from here** under a sent message to rewind the conversation to before that message and return it to the composer:
-
-- **Revert and keep changes**: Rewinds the conversation only.
-- **Revert files too**: Restores workspace files to the checkpoint before that message (including your own edits). Only available for worktree threads when no other thread or active session shares that directory.
+On web and desktop, select **Edit from here** under a sent message, then **Revert and keep changes**, to rewind the conversation to before that message and return it to the composer. The files in the thread's VM stay as they are; **Revert files too** isn't available in VM threads.
 
 Rewinding removes later messages from the active thread and provider history (requires provider rewind support), but cannot undo external actions or separate provider memory.
 
@@ -145,8 +137,7 @@ Pocket TTS stay fast without a GPU, while the largest need a GPU and several gig
 Models with recorded voices imitate speakers from LibriTTS-R audiobook recordings. A few models
 are licensed for non-commercial use only, and their descriptions say so. Like dictation models,
 they reuse a copy already in the Hugging Face cache, and on web or desktop you can paste the path
-of a copy elsewhere and choose **Use existing**. Local models use the GPU through Metal on Apple silicon Macs and Vulkan on Windows
-and Linux, and run on macOS, Windows, and Linux with glibc 2.28 or newer.
+of a copy elsewhere and choose **Use existing**. Local models use the GPU through Vulkan.
 
 On mobile, **Background playback** allows speech to continue while the app is in the background.
 
@@ -175,15 +166,15 @@ Type `:skill-name` to use the same skill picker as a text expander on web, deskt
 - `/fork` opens a new thread with the conversation through the last completed agent reply. It isn't available in [VM threads](./vm-threads.md#not-available-in-vm-threads).
 - `/compact` reduces context usage when supported by the provider.
 - `/clear` starts a fresh provider session in the same thread (earlier messages and diffs stay visible above a **New session** divider).
-- After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.
+- After adding or changing your own skills or plugins, choose **Stop VM…** from the thread's menu: Claude gets them when the VM next starts. See [Your Claude config](./vm-threads.md#your-claude-config).
 - Turn on **Settings → Appearance → Thread details → Context window** to view reported context usage. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
 
 ## Goals
 
-With Codex, Claude, and OpenCode 2.2.5+, send `/goal <criteria>` (for example, `/goal all tests in packages/api pass`) so the agent keeps working across turns until the goal is met.
+With Codex and Claude, send `/goal <criteria>` (for example, `/goal all tests in packages/api pass`) so the agent keeps working across turns until the goal is met.
 
 - `/goal` shows the current goal; `/goal clear` removes it.
-- Codex and OpenCode support `/goal pause` and `/goal resume` (stopping pauses the goal).
+- Codex supports `/goal pause` and `/goal resume` (stopping pauses the goal).
 - On Claude, stopping ends the current turn but keeps the goal active for your next message.
 - Sending a new goal or `/goal resume` while working interrupts the current turn unless queued; `/goal clear` and `/goal pause` interrupt only when the agent is actively working on the goal.
 
@@ -192,9 +183,8 @@ With Codex, Claude, and OpenCode 2.2.5+, send `/goal <criteria>` (for example, `
 Attached context—files, terminal excerpts, diff/file review comments, preview annotations, pull requests, and threads—appears as inline chips at your cursor. Click a chip to inspect or open its source; copy/paste and [Prompt stash](#prompt-stash) preserve chips across drafts.
 
 - **Pull requests (`#`)**: On web and desktop, type `#` to browse recent PRs in the current repository (linked PRs appear first), type digits to match by number, or type a word to search by text.
-- **Threads (`@`)**: Type `@` and part of a thread title to reference a thread on the same server. You can also drag threads from the sidebar onto the composer, or paste a copied thread link. The prompt carries only a reference—the agent reads the thread on demand. Dropping a thread from another environment attaches a snapshot transcript file instead.
-- **Projects (`@`)**: Type `@` and part of a project name to insert its folder path. Projects on the thread's machine appear with their full paths, even outside the current workspace. This references the project folder without changing the thread's workspace; the agent's file access permissions still apply.
-- **Models (`@`)**: Type `@` and part of a model or provider name (e.g. `@opus` or `@opus:opencode`) to reference a model in your prompt (such as for delegation) without changing the thread's model.
+- **Threads (`@`)**: Type `@` and part of a thread title to reference a VM thread on the same server, or paste a copied thread link. The prompt carries only a reference—the agent reads the thread on demand, if you [let it](./vm-threads.md#reading-other-threads). Dragging a thread from the sidebar onto the composer attaches a copy of its conversation instead.
+- **Models (`@`)**: Type `@` and part of a model name (e.g. `@opus`) to reference a model in your prompt (such as for delegation) without changing the thread's model. Delegated tasks can use only models of the thread's own provider.
 - **Images vs. files**: Images keep a thumbnail shelf above the composer plus optional inline chips; files live only as inline chips (deleting the last chip removes the file).
 
 ## Attached files
@@ -208,15 +198,11 @@ When a preview asks for a file password, enter it and select **Unlock**. T3 Code
 Select an image or video attachment or link to preview it.
 
 - **Web and desktop**: Right-click media to save it or copy its path/URL.
-- **Desktop**: Right-click media or any file link and choose **Copy file** to paste the file itself into Finder, Explorer, or another app. A file on a remote environment is downloaded first. On Linux with Wayland, return to T3 Code if you switched away during the download; the copy finishes then.
+- **Desktop**: Right-click media you attached and choose **Copy file** to paste the file itself into another app. A file on a remote environment is downloaded first. Return to T3 Code if you switched away during the download; the copy finishes then.
 - **Mobile**: Long-press a thumbnail and choose **Save or share**.
 
-File links point to the file on the environment's machine, so moving or deleting the original breaks the preview—save a copy if you need to keep it.
-
-## Files outside the workspace
-
-Following an agent's file link to a file outside the workspace opens it read-only. External HTML files cannot load neighboring scripts, styles, or images.
+File links point to the file in the thread's VM, so moving or deleting the original breaks the preview—save a copy if you need to keep it.
 
 ## HTML and PDF files in the file viewer
 
-On web and desktop, HTML and PDF files open rendered (HTML previews are sandboxed from your T3 Code session; line-specific HTML links open source view). An HTML preview loads the files next to it, but nothing from the internet or your local network; links you click open in your browser. Firefox, Safari and older Chromium browsers can't fully block that, so they ask before they show a page ([Show anyway](./html-renders.md#visual-replies-html-renders)). An HTML file you attach opens as source text until it has uploaded. In the web app, HTML attachments stay source text over an [encrypted connection](./remote-access-encrypted.md). PDFs open in T3 Code's own viewer. To print or rotate one, or to fill in a form, save the file and open it in another app. On mobile, PDFs open in the native iOS viewer or an installed Android viewer.
+On web and desktop, PDF files and HTML files you attach open rendered (HTML previews are sandboxed from your T3 Code session). HTML files in a thread's VM show as text. An HTML preview loads nothing from the internet or your local network; links you click open in your browser. Firefox, Safari and older Chromium browsers can't fully block that, so they ask before they show a page ([Show anyway](./html-renders.md#visual-replies-html-renders)). An HTML file opens as source text until it has uploaded. In the web app, HTML attachments stay source text over an [encrypted connection](./remote-access-encrypted.md). PDFs open in T3 Code's own viewer. To print or rotate one, or to fill in a form, save the file and open it in another app. On Android, PDFs open in an installed viewer.

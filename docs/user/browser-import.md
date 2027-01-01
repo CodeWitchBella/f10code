@@ -2,6 +2,8 @@
 
 Import cookies from another browser into the desktop app's [preview browser](./browser.md) so you can reuse existing signed-in sessions.
 
+> This is only for [threads from before](./vm-threads.md#threads-from-before): the browser in VM threads has no profiles.
+
 ## Import a profile
 
 1. Close the source browser.
@@ -10,8 +12,6 @@ Import cookies from another browser into the desktop app's [preview browser](./b
 
 This is a one-time copy—later login changes stay separate, and some sites may still require signing in again.
 
-## Platform notes
+## Limits
 
-- **macOS (Safari)**: Requires temporary **Full Disk Access** (grant in System Settings, quit/reopen T3 Code if macOS requires it, then reopen the import wizard). You can revoke Full Disk Access afterward.
-- **Windows**: Supports Firefox, Zen, and Helium profiles using standard encryption. Other Chromium browsers use app-bound encryption and cannot be imported.
-- Partitioned cookies are skipped on all platforms. Administrators can disable cookie import via [managed policy](./managed-policy.md#other-capabilities).
+- Partitioned cookies are skipped. Administrators can disable cookie import via [managed policy](./managed-policy.md#other-capabilities).

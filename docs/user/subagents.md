@@ -1,23 +1,23 @@
 # Subagents and delegation
 
-T3 Code supports running parallel agents—either spawned natively by a provider or delegated through T3 Code's orchestration tools—so a parent thread can split up research, implementation, or reviews across models, worktrees, or machines.
+T3 Code supports running parallel agents—either spawned natively by a provider or delegated through T3 Code's orchestration tools—so a parent thread can split up research, implementation, or reviews across models, worktrees, or VMs.
 
 F10 Code runs agents in [VM threads](./vm-threads.md), and there an agent delegates [within its own VM or to a new one](#delegation-in-a-vm).
 
 ## Two kinds of subagents
 
-| Type                         | How it starts                                                                           | Interactive?                                | Where approvals go                                       |
-| ---------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------- |
-| **T3-delegated subagent**    | Agent calls `delegate_task` (supports choosing another model)                           | Yes—has its own composer                    | In the child thread (and surfaced via parent)            |
-| **Provider-native subagent** | Spawned internally by Claude, Codex, Grok Build, GitHub Copilot, Antigravity, fx, or Pi | Read-only—message the parent thread instead | Bubbles up to the parent thread with the subagent's name |
+| Type                         | How it starts                                                                      | Interactive?                                | Where approvals go                                       |
+| ---------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------- |
+| **T3-delegated subagent**    | Agent calls `delegate_task` (supports choosing another model of the same provider) | Yes—has its own composer                    | In the child thread (and surfaced via parent)            |
+| **Provider-native subagent** | Spawned internally by Claude or Codex                                              | Read-only—message the parent thread instead | Bubbles up to the parent thread with the subagent's name |
 
-> Tip: Type `@` and part of a model name (such as `@opus` or `@opus:opencode`) in your prompt to tell the agent which model to delegate to without changing the current thread's model.
+> Tip: Type `@` and part of a model name (such as `@opus`) in your prompt to tell the agent which of its provider's models to delegate to without changing the current thread's model.
 
 ## Delegation in a VM
 
-A delegated subagent runs on the same provider instance as the thread that started it, so Claude can't delegate to Codex there, nor Codex to Claude, and by default in the same VM. The agent picks where:
+A delegated subagent runs on the same provider instance as the thread that started it, so an agent can't delegate to another one there, such as Claude to Codex, and by default in the same VM. The agent picks where:
 
-- **Shared folder**: the parent's own `/workspace`, uncommitted changes included. Good for reading and for one change at a time. Every thread there sees and changes the same files, so each one's diffs can include the others' changes, and you can't restore files by rewinding while another thread works there.
+- **Shared folder**: the parent's own `/workspace`, uncommitted changes included. Good for reading and for one change at a time. Every thread there sees and changes the same files, so each one's diffs can include the others' changes.
 - **Its own worktree**: a separate folder in the VM with a branch of its own, from the parent's last commit. The subagent commits to that branch or pushes it only if its task says so, so ask for that in your prompt, for example for a pull request per task. Files Git ignores, such as `node_modules`, aren't in it, so the subagent installs what it needs.
 - **Its own VM**: a new VM with a branch of its own, for work that needs its own processes, ports, memory or installed packages. See [below](#a-subagent-in-its-own-vm).
 

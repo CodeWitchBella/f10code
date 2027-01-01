@@ -1,6 +1,6 @@
 # Product usage data and diagnostics
 
-F10 Code sends no usage data. The mobile app sends crash reports only in builds configured with a crash report endpoint; in those, toggle **Send crash reports** in **Settings → About T3 Code → Diagnostics**.
+F10 Code sends no usage data and no crash reports.
 
 ## Non-essential connections
 
@@ -9,7 +9,7 @@ F10 Code sends no usage data. The mobile app sends crash reports only in builds 
 - **Website icons**, for links and tools. They come from Google, which sees the site's name and your IP address. When several environments are connected, icons load only if all of them allow it.
 - **Model price updates**, unless you refresh prices yourself.
 - **Model list updates and version checks** for provider CLIs. New models may not appear until you update.
-- **Spellcheck dictionaries** for the desktop app on Linux and Windows. With the setting off there is no spellcheck in the app or its built-in browser. macOS uses its own spellchecker, which stays on. The desktop app follows its own computer's environment, not the others you connect.
+- **Spellcheck dictionaries** for the desktop app. With the setting off there is no spellcheck in the app or its built-in browser. The desktop app follows its own computer's environment, not the others you connect.
 
 It doesn't affect F10 Code's own updates, downloads you start, or the services you connect, such as your AI provider and Git hosts.
 
@@ -19,13 +19,9 @@ F10 Code's downloads come from dl.f10code.app where their licenses allow it and 
 
 ## Agent feedback
 
-Optional tool for agents to report a bug or missing capability. F10 Code has nowhere to send these reports, so they stay on your machine and the card says the report was not sent. Agents in [VM threads](./vm-threads.md) don't have the tool. Configure it in **Settings → Maintenance → Agent feedback**:
+Agents can't send feedback: in [VM threads](./vm-threads.md) they don't have the tool. You can store a report yourself with `t3 feedback` (up to 10 an hour) after setting **Settings → Maintenance → Agent feedback** to **Automatic**. F10 Code has nowhere to send reports, so they stay on your machine.
 
-- **When I ask** (default): Agents write a report only when you ask, shown as a card you approve.
-- **Off**: Feedback tools and `t3 feedback` are disabled.
-- **Automatic** also lets agents report problems on their own, and enables `t3 feedback` CLI reporting (up to 10 reports per hour).
-
-Approval cards show exact payloads (expected/actual/workaround, turn outline with no text, and optional **Include the conversation** up to 16 KB). File paths, usernames, hostnames, git remotes, and secret-like strings are scrubbed before saving, and reports use one-off random IDs. Inspect local reports with `t3 feedback list [--json]`.
+File paths, usernames, hostnames, git remotes, and secret-like strings are scrubbed before saving, and reports use one-off random IDs. Inspect local reports with `t3 feedback list [--json]`.
 
 ## Export diagnostics to your own OpenTelemetry receiver
 

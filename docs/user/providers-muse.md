@@ -1,5 +1,7 @@
 # Muse Code
 
+> **In F10 Code, Muse Code doesn't run yet.** Agents run only in [VMs](./vm-threads.md), and so far those are Claude, Codex and OpenCode. This page describes how it works in T3 Code.
+
 Run [Muse Code](https://dev.meta.ai/docs/muse-code) on your T3 Code server. Muse Code is disabled by default.
 
 ## Set up Muse Code

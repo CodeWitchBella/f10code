@@ -16,24 +16,24 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 ### Core concepts
 
 - **Host (Environment) vs. Clients**: A T3 Code **server** runs on the machine that holds your code and provider CLIs (your laptop, desktop, workstation, or VPS). Your desktop app, browser, and phone are **clients** connected to one or more environments.
-- **T3 Code is not a harness on its own**: It drives Claude Code and Codex, the agents that run in VMs today. The others are listed as unavailable.
+- **T3 Code is not a harness on its own**: It drives Claude Code, Codex and OpenCode, the agents that run in VMs today. The others are listed as unavailable.
 - **Projects**: A project points to a folder on an environment (a single Git repo, a [multi-repo folder](./multi-repo-projects.md), or a plain folder).
-- **Threads & Worktrees**: Each task gets its own **thread**. It runs Claude or Codex in a [virtual machine](./vm-threads.md) of its own, away from your files, logins, and network, on a new or existing branch of the project's Git remote, so multiple agents can work in parallel without stepping on each other. This needs a Linux server with KVM.
-- **Permission modes**: Control per thread whether an agent asks before acting (**Supervised**), auto-approves file edits (**Auto-accept edits**), uses provider auto-review (**Auto**), or runs without prompts (**Full access**).
+- **Threads & Worktrees**: Each task gets its own **thread**. It runs Claude, Codex or OpenCode in a [virtual machine](./vm-threads.md) of its own, away from your files, logins, and network, on a new or existing branch of the project's Git remote, so multiple agents can work in parallel without stepping on each other. This needs a Linux server with KVM.
+- **Permission modes**: Control per thread whether an agent asks before acting (**Supervised**), auto-approves file edits (**Auto-accept edits**), uses provider auto-review (**Auto**), or runs without prompts (**Full access**). Codex and OpenCode run only with **Full access**.
 
 ## Prerequisites and expectations
 
-- **Bring your own subscription or API keys**: T3 Code does not resell tokens. You need Claude Code or Codex installed and signed in on the host machine before starting a thread.
+- **Bring your own subscription or API keys**: T3 Code does not resell tokens. You need Claude Code or Codex installed and signed in on the host machine, or [OpenCode](./providers-opencode.md) added in the app, before starting a thread.
 - **Code stays on your machine**: Your code and prompts go directly from your host machine to your chosen provider—never through T3 Code servers.
 - **Your host must stay awake**: Your phone and browser are remote controls. If the host machine sleeps or shuts down, agents pause until it wakes. Use the [background service](./background-service.md) for always-on hosts.
 - **Projects need Git**: A thread's VM starts from a branch on the project's Git remote. PRs and issues also need a signed-in host CLI or token.
-- **No local-model focus**: T3 Code is designed for frontier coding agents (though OpenAI-compatible local endpoints like Ollama can be used for lightweight [text generation](./text-generation.md) like thread titles).
+- **No local-model focus**: T3 Code is designed for frontier coding agents (though OpenAI-compatible local endpoints like Ollama can be used for lightweight [text generation](./text-generation.md) like voice transcript cleanup).
 - **Device vs. server settings**: Appearance, keybinding preferences, and saved PR views live per device; provider configs, thread rules, worktree cleanup, and scheduled tasks live on each server environment (with per-project overrides).
 
 ## Quickstart
 
 1. **Install T3 Code** on the machine where your agents will run ([Install T3 Code](./install.md)).
-2. **Set up at least one agent** via the [Welcome page](./welcome-page.md) or **Settings → Providers** (`claude auth login` or `codex login`).
+2. **Set up at least one agent** via the [Welcome page](./welcome-page.md) or **Settings → Providers** (`claude auth login` or `codex login`; OpenCode signs in there).
 3. **Open or clone a project** and start a thread ([Working with threads](./thread-sidebar.md)).
 4. **Optional — connect your phone or another computer**: On a Linux server, [set up encrypted remote access](./remote-access-encrypted.md#set-up-a-linux-server), then run `t3 pair`. In the desktop app, [turn on encrypted connections](./remote-access-encrypted.md#turn-it-on).
 
@@ -47,30 +47,29 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [F10 Code as a Flatpak](./flatpak.md) — Installing from F10 Code's Flatpak repository, and what its sandbox does.
 - [Welcome page](./welcome-page.md) — First-run setup.
 - [FAQ](./faq.md) — Common questions on pricing, subscriptions, privacy, limits, and troubleshooting.
-- [Threads from older T3 Code versions](./thread-migration.md) — V1 → V2 database migration and recovery backups.
+- [Threads from older T3 Code versions](./thread-migration.md) — What migrates from V1, and recovery backups.
 
 ### Everyday workflow
 
-- [Working with threads](./thread-sidebar.md) — Starting threads, scratch threads, pinning, settling, snoozing, archiving, and side chats.
-- [VM threads](./vm-threads.md) — Running Claude or Codex in a Firecracker VM: what it isolates, project setup (`.f10code.yaml`), network allowlist, pushes, and stopping or deleting a VM.
+- [Working with threads](./thread-sidebar.md) — Starting threads, pinning, settling, snoozing, archiving, and side chats.
+- [VM threads](./vm-threads.md) — Running Claude, Codex or OpenCode in a Firecracker VM: what it isolates, project setup (`.f10code.yaml`), network allowlist, pushes, and stopping or deleting a VM.
 - [Messages and context](./composer.md) — Composer formatting, attachments, queueing/steering, `@` threads/models, `#` PRs, `/goal`, stash, and rewind.
 - [Permission modes](./permission-modes.md) — Supervised, Auto-accept edits, Auto, Full access, and provider differences.
-- [Diffs and workspace files](./diffs.md) — Turn diffs, branch comparisons, commits view, file editor, and inline review comments.
+- [Diffs and workspace files](./diffs.md) — Turn diffs, the files in a thread's VM, and inline review comments.
 - [Source control](./source-control.md) — GitHub, GitLab, Forgejo/Gitea, Bitbucket (Cloud and Data Center), Azure DevOps, GitCafe, Cursor Origin, Linear and Jira issues, PR review guides, stacks, and PR watching.
 - [Activity log](./activity-log.md) — Inspecting tool calls, hiding work logs / Zen mode, and screen reader announcements.
 - [Subagents and delegation](./subagents.md) — Parallel T3-delegated and provider-native subagents.
-- [Context in portable handoffs](./portable-handoffs.md) — How conversation context transfers across provider switches and forks.
+- [Context in portable handoffs](./portable-handoffs.md) — How conversation context transfers to a new session of the agent.
 - [Files in question answers](./question-attachments.md) — Attaching files and images when answering agent questions.
-- [Terminal](./terminal.md) — Terminals in a thread's VM, scrollback limits, custom shells, and fish config.
+- [Terminal](./terminal.md) — Terminals in a thread's VM, and scrollback limits.
 
 ### Workspace tools & media
 
-- [Built-in browser](./browser.md) — Preview tabs, profiles, viewports, element picker, annotations, recordings, and agent browser access.
-- [Import browser sessions](./browser-import.md) — Copying cookies from Chrome, Safari, Firefox, Zen, or Helium into the desktop preview browser.
-- [Use T3 Code as your default browser](./default-browser.md) — Opening links and HTML files in T3 Code on macOS.
+- [Built-in browser](./browser.md) — Preview tabs, profiles, viewports, element picker, annotations, and recordings.
+- [Import browser sessions](./browser-import.md) — Copying cookies from Chrome, Firefox, Zen, or Helium into the desktop preview browser.
 - [Devices](./devices.md) — Live iOS Simulators, Android Emulators, physical Android devices, SSH device hosts, and Simlock pools.
 - [Visual replies and MCP apps](./html-renders.md) — Inline HTML charts/diagrams/mockups and interactive MCP Apps.
-- [SnapShots](./snap-shot.md) — Desktop window capture with accessibility text attached to drafts.
+- [SnapShots](./snap-shot.md) — Attaching a picture of a window to your draft.
 - [Voice input](./voice-input.md) — On-device, environment, and cloud speech-to-text dictation and transcript cleanup.
 - [Prompt links](./prompt-links.md) — Shareable prefilled draft links and thread links.
 
@@ -80,7 +79,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [Project configuration (`t3.json`) and actions](./t3-json.md) — Checked-in repo config, setup/dev/settle scripts, and schema reference.
 - [Projects with several repositories](./multi-repo-projects.md) — Multi-repo folders, external folders, submodules, and custom worktree layouts.
 - [Workflows](./workflows.md) — Durable multi-stage TypeScript workflows (Labs) with schedules, webhooks, and approvals.
-- [Text generation models](./text-generation.md) — Fast/cheap API models for titles, commits, PR descriptions, and voice cleanup.
+- [Text generation models](./text-generation.md) — Fast/cheap API models for voice transcript cleanup, commit messages, and PR descriptions.
 - [MCP servers and skills](./tools.md) — Adding MCP servers to agent sessions and hiding skills, in `settings.json`.
 - [Appearance and themes](./appearance.md) — Built-in themes, custom palettes/CSS, background images, LaTeX math, and environment themes.
 - [Custom frontends on desktop](./custom-frontends.md) — Hot reload a worktree or use your own build with your existing environments.
@@ -92,7 +91,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 Only Claude, Codex and OpenCode run in F10 Code today. The other pages come from T3 Code.
 
 - [Codex](./providers-codex.md) — ChatGPT sign-in, multiple CLI accounts, image generation, async questions, Daybreak.
-- [Claude](./providers-claude.md) — Multi-account `CLAUDE_CONFIG_DIR`, idle compaction, skills, MCP OAuth, OpenRouter.
+- [Claude](./providers-claude.md) — Multi-account `CLAUDE_CONFIG_DIR`, idle compaction, skills, MCP OAuth.
 - [Grok Build](./providers-grok.md) — SDK sign-in, existing threads, MCP/plugins, and permissions.
 - [Antigravity](./providers-antigravity.md) — Managed runtime, Google/Vertex sign-in methods, skills, and quotas.
 - [OpenCode](./providers-opencode.md) — GitHub Copilot, ChatGPT and API keys, free models, and where sign-ins are kept.
@@ -107,10 +106,9 @@ Only Claude, Codex and OpenCode run in F10 Code today. The other pages come from
 
 - [Remote access](./remote-access.md) — Pairing over SSH, load balancing, and managing access.
 - [End-to-end encrypted remote access](./remote-access-encrypted.md) — experimental WebRTC connections signaled through ntfy.
-- [Home Screen widgets](./home-screen-widgets.md) — Phone widgets that agents build from your data, refreshed by scheduled tasks.
 - [Guest links](./guest-links.md) — Sharing a live thread with a teammate in their browser (no account needed).
-- [Outside agents](./outside-agents.md) — Connecting Claude Code, Codex, ChatGPT, or bots to T3 Code over MCP, plus `t3 thread` host scripting.
-- [Secrets](./secrets.md) — 1Password CLI references and private in-thread agent secret cards.
+- [Outside agents](./outside-agents.md) — Scripting threads on the host with `t3 thread`.
+- [Secrets](./secrets.md) — 1Password references, and how agents ask for a credential.
 - [1Password service account](./secrets-1password-service-account.md) — Headless 1Password setup with a service account token.
 - [1Password Connect](./secrets-1password-connect.md) — Headless 1Password setup with a Connect server.
 
@@ -121,6 +119,6 @@ Only Claude, Codex and OpenCode run in F10 Code today. The other pages come from
 - [Usage and limits](./usage.md) — Token/cost tracking, custom model pricing, pooled subscription quotas, CLIProxyAPI hubs, and HTTP quota sources.
 - [Maintenance, power, and diagnostics](./diagnostics.md) — Background activity profiles, keep awake, Diagnostics UI, and `t3 trace`.
 - [CLI reference (`t3`)](./cli.md) — Complete overview of `t3` subcommands.
-- [Product usage data and diagnostics](./telemetry.md) — Telemetry opt-outs, agent feedback, mobile diagnostics, and OTLP export.
-- [Managed policy](./managed-policy.md) — Machine-wide enterprise configuration via JSON, macOS profiles, and Windows GPO/registry.
+- [Product usage data and diagnostics](./telemetry.md) — Non-essential connections, where downloads come from, feedback reports, and OTLP export.
+- [Managed policy](./managed-policy.md) — Machine-wide enterprise configuration for Linux servers, in a JSON file.
 - [Open source licenses](./open-source-licenses.md) — Viewing third-party license notices in the app.

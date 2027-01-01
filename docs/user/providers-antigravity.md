@@ -1,5 +1,7 @@
 # Antigravity
 
+> **In F10 Code, Antigravity doesn't run yet.** Agents run only in [VMs](./vm-threads.md), and so far those are Claude, Codex and OpenCode. This page describes how it works in T3 Code.
+
 T3 Code runs Google's official Antigravity ACP agent on your selected environment, with a T3-managed CLI installation and sign-in separate from your terminal or IDE.
 
 ## Set up Antigravity
