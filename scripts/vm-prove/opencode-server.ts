@@ -200,7 +200,10 @@ export const setUpOpenCode = Effect.fn("vmProve.setUpOpenCode")(function* (
       ]),
     ),
   );
-  const start = Effect.fn("vmProve.startOpenCodeServer")(function* (logFile: string) {
+  const start = Effect.fn("vmProve.startOpenCodeServer")(function* (
+    logFile: string,
+    more: Readonly<Record<string, string>> = {},
+  ) {
     return yield* startServer({
       base,
       packaged: undefined,
@@ -213,6 +216,7 @@ export const setUpOpenCode = Effect.fn("vmProve.setUpOpenCode")(function* (
           PATH: env.PATH ?? "",
           VM_PROVE_LOGINS: logins,
           VM_PROVE_MODELS: yield* encodeJson({ hosts: [MODEL_HOST], port: models.port }),
+          ...more,
         },
       },
     });

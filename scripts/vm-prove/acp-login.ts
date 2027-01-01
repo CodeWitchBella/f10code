@@ -441,7 +441,12 @@ export const proveLogin = Effect.fn("vmProve.acpLogin")(function* (
     ["shell", { command: `echo ${nonce}-background; exec sleep 5555`, background: true }],
   ]);
   const id = /with id ([0-9a-f]{8})/u.exec(said(background).output)?.[1] ?? "none";
-  const before = said(background);
+  // It would keep the VM awake.
+  const stopped = yield* work(a, [
+    ["shell_output", { id }],
+    ["shell_stop", { id }],
+  ]);
+  const before = said(stopped);
   yield* self(a, "echo > left-behind");
   const slept = yield* Effect.forEach([a, b], (threadId) => awaitHibernated(client, threadId), {
     concurrency: "unbounded",
@@ -457,17 +462,16 @@ export const proveLogin = Effect.fn("vmProve.acpLogin")(function* (
   const woken = yield* work(a, [
     ["shell", { command: `cat ${BOOT_ID}` }],
     ["shell_output", { id }],
-    ["shell_stop", { id }],
-    ["shell_output", { id }],
   ]);
   const wokenBoot = yield* self(a, `cat ${BOOT_ID}; ls -A`);
   push(
-    "Idle, the thread's VM hibernates and a tool wakes it, with the background command still there to read and stop",
+    "A background command can be read and stopped, and then the idle thread's VM hibernates and a tool wakes it",
     slept.every(Boolean) &&
       said(woken).output.startsWith(workBoots[0]!.trim()) &&
-      said(woken).output.includes(`(still running)\n${nonce}-background`) &&
-      said(woken).output.includes("Stopped."),
-    `hibernated: ${slept.join(", ")}; ${said(woken).output.replaceAll("\n", " ")}`,
+      before.output.includes(`(still running)\n${nonce}-background`) &&
+      before.output.includes("Stopped.") &&
+      said(woken).output.includes("(ended without an exit code"),
+    `${before.output.replaceAll("\n", " ")}; hibernated: ${slept.join(", ")}; ${said(woken).output.replaceAll("\n", " ")}`,
   );
   push(
     "The login VM stops without a snapshot and starts cold, and the agent loads its session there, in an empty folder",

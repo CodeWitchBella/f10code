@@ -45,10 +45,6 @@ const MODEL = "scripted/plain";
 const DIES = ProviderInstanceId.make("acp_dies");
 const LEAVES = ProviderInstanceId.make("acp_leaves");
 const BUSY = ProviderInstanceId.make("acp_busy");
-/** With so much memory a login VM takes two threads. */
-const MEMORY_MIB = 1536;
-/** With so much all threads of the last checks fit. */
-const MORE_MEMORY_MIB = 3072;
 const BOOT_ID = "/proc/sys/kernel/random/boot_id";
 
 const DATABASE = `import sqlite3,os,json,time
@@ -162,7 +158,6 @@ export const proveOpenCodeThreads = Effect.fn("vmProve.openCodeThreads")(functio
     },
     settings: () => ({
       defaultModelSelection: { instanceId: OPENCODE, model: MODEL },
-      vm: { memoryMib: MEMORY_MIB },
     }),
     projectFiles: {},
     other: async (request, body) => {
@@ -240,15 +235,6 @@ export const proveOpenCodeThreads = Effect.fn("vmProve.openCodeThreads")(functio
           account.renewals.length > 0 &&
           account.refused.length === 0,
         `${account.renewals.length} renewals, ${account.refused.length} refused; ${summary(first.projection)}; ${summary(second.projection)}`,
-      );
-
-      const third = yield* launch("hi");
-      push(
-        "A thread more than its memory has room for is told so, and the others go on",
-        /^2 threads are using this provider/u.test(lastError(third.projection)) &&
-          completed(yield* send(client, threadId, "hi")) &&
-          completed(yield* send(client, second.threadId, "hi")),
-        lastError(third.projection),
       );
 
       const named = yield* projectionOf(threadId).pipe(
@@ -335,9 +321,6 @@ export const proveOpenCodeThreads = Effect.fn("vmProve.openCodeThreads")(functio
         concurrency: 2,
       });
       const folders = { dies: yield* folderOf(DIES), leaves: yield* folderOf(LEAVES) };
-      yield* client["server.updateSettings"]({
-        patch: { vm: { memoryMib: MORE_MEMORY_MIB } },
-      });
       return { threadId, second: second.threadId, planTools, folders };
     }),
   );

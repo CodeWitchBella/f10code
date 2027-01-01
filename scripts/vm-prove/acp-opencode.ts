@@ -303,13 +303,14 @@ export const proveOpenCode = Effect.fn("vmProve.acpOpenCode")(function* (
         ...WORK_TOOLS.map((name) => `work_${name}`),
         ...[...VM_THREAD_TOOLS].map((name) => `t3-code_${name}`),
         `mcp_${ECHO_SERVER}_echo`,
+        "question",
       ];
       push(
-        "A model is offered the work tools, T3's for VM threads and the user's MCP server, and nothing else",
+        "A model is offered the work tools, T3's for VM threads, the user's MCP server and OpenCode's question, and nothing else",
         offered.length > WORK_TOOLS.length + 5 &&
           offered.every((name) => wanted.includes(name)) &&
           WORK_TOOLS.every((name) => offered.includes(`work_${name}`)) &&
-          offered.includes(wanted.at(-1)!),
+          wanted.slice(-2).every((name) => offered.includes(name)),
         `${offered.length} tools; not these: ${differences(offered, wanted)}`,
       );
       // T3 Code's own run for a branch's name has no tools.
@@ -510,8 +511,9 @@ export const proveOpenCode = Effect.fn("vmProve.acpOpenCode")(function* (
         Effect.map(launch(order(OWN_CALLS.slice(0, 3)), CUT_OFF), ({ projection }) => projection),
       );
       push(
-        "When T3 Code's tools can't be reached, OpenCode has no tools at all",
-        cutOff.requests.length > 0 && cutOff.requests.every(({ tools }) => tools.length === 0),
+        "When T3 Code's tools can't be reached, OpenCode can only ask its user",
+        cutOff.requests.length > 0 &&
+          cutOff.requests.every(({ tools }) => tools.join() === "question" || tools.length === 0),
         `${cutOff.requests.length} requests with ${cutOff.requests[0]?.tools.length} tools; ${summary(cutOff.result)}`,
       );
 
@@ -559,7 +561,7 @@ export const proveOpenCode = Effect.fn("vmProve.acpOpenCode")(function* (
               .flatMap(({ tools }) => tools),
           ),
         ]
-          .filter((name) => !wanted.includes(name) && !/^(?:work|t3-code|mcp)_/u.test(name))
+          .filter((name) => !/^(?:work|t3-code|mcp)_/u.test(name))
           .toSorted();
       const unprotected = ownOf(open.requests, GPT_MODEL);
       const unprotectedPlain = ownOf(openPlain.requests, MODEL);

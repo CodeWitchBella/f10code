@@ -54,7 +54,9 @@ import {
   THREAD_HOST,
 } from "./acp-login.ts";
 import { proveOpenCode } from "./acp-opencode.ts";
+import { proveManyOpenCodes } from "./acp-opencode-many.ts";
 import { proveOpenCodeThreads } from "./acp-opencode-threads.ts";
+import { proveOpenCodeWaits } from "./acp-opencode-waits.ts";
 import { allowInVms, ECHO_SERVER, LATE_SERVER } from "./codex-parity.ts";
 import { needleFor } from "./guest-probe.ts";
 import {
@@ -932,9 +934,16 @@ const command = Command.make(
       ),
       Flag.optional,
     ),
-    part: Flag.Literals("part", ["all", "agents", "opencode", "opencode-threads"]).pipe(
+    part: Flag.Literals("part", [
+      "all",
+      "agents",
+      "opencode",
+      "opencode-threads",
+      "opencode-waits",
+      "opencode-many",
+    ]).pipe(
       Flag.withDescription(
-        "Only the scripted agents, OpenCode's tools and sign-in, or what its threads do. Parts can run at once.",
+        "Only the scripted agents, OpenCode's tools and sign-in, what its threads do, what they wait for, or 16 of them at once. Parts can run at once.",
       ),
       Flag.withDefault("all"),
     ),
@@ -946,6 +955,8 @@ const command = Command.make(
         if (runs("agents")) yield* Effect.scoped(prove(options, run));
         if (runs("opencode")) yield* Effect.scoped(proveOpenCode(options, run));
         if (runs("opencode-threads")) yield* Effect.scoped(proveOpenCodeThreads(options, run));
+        if (runs("opencode-waits")) yield* Effect.scoped(proveOpenCodeWaits(options, run));
+        if (runs("opencode-many")) yield* Effect.scoped(proveManyOpenCodes(options, run));
       }),
     );
   }, Effect.scoped),
