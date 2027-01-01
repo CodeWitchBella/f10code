@@ -23,7 +23,7 @@ If you leave the page during a sign-in, come back within 30 seconds to go on wit
 | OpenRouter     | An API key                     |
 
 - **Several accounts**: one OpenCode can be signed in to several of these. ChatGPT and an OpenAI API key are the exception: signing in with one replaces the other. To keep both, or two accounts of the same company, add OpenCode a second time.
-- **What a model costs** is up to the account it comes from. Until you choose a model, new threads use the one OpenCode picked when it first listed them, which can be one you pay for by use. Adding another account doesn't change it, unless that model is gone.
+- **What a model costs** is up to the account it comes from. Until you choose a model, new threads start with the one OpenCode picks, which can be one you pay for by use. Its pick can change when you add another account. The model picker shows the model a thread will use.
 - **Not offered**: Claude subscriptions and Google's AI plans, which F10 Code doesn't pass on to another company's agent, and OpenCode accounts and OpenCode Zen keys, which can bring settings that run code next to your sign-ins. GitHub Enterprise and servers of your own aren't offered yet.
 - Whether you may use an account this way is between you and the company you have it with.
 

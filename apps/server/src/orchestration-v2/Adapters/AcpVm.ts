@@ -1099,6 +1099,10 @@ const snapshotOfOpenCode = (
 ): ServerProvider => {
   const usable = signedIn.length > 0 || freeModels;
   const { message: _message, ...rest } = snapshotInVm(snapshot, true, "");
+  // OpenCode's own choice, as upstream has it: a session's goes before the last look's.
+  const current = [...snapshot.models, ...models].find(
+    ({ slug, isDefault }) => isDefault === true && models.some((model) => model.slug === slug),
+  )?.slug;
   return {
     ...rest,
     ...(OPENCODE_ICON_URL === null ? {} : { iconUrl: OPENCODE_ICON_URL }),
@@ -1128,10 +1132,9 @@ const snapshotOfOpenCode = (
           : snapshot.models.filter(({ isCustom, slug }) => isCustom || slug === "default")
         : [
             ...models.map((model) => {
-              const { isDefault: _ofSession, ...known } =
+              const { isDefault: _either, ...known } =
                 snapshot.models.find(({ slug }) => slug === model.slug) ?? model;
-              // A session's own choice isn't what new threads start with.
-              return model.isDefault === true ? { ...known, isDefault: true } : known;
+              return model.slug === current ? { ...known, isDefault: true } : known;
             }),
             ...snapshot.models.filter(
               ({ isCustom, slug }) => isCustom && !models.some((model) => model.slug === slug),

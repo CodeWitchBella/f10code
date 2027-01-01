@@ -76,19 +76,6 @@ const decodeSignedIn = Schema.decodeEffect(
 
 const env = { ...VM_GUEST_PROXY_ENV, ...OPENCODE_ENV, OPENCODE_DISABLE_FREE_MODELS: "1" };
 
-/** Another account doesn't change what new threads start with, as its models can cost by use. */
-const withDefaultOf = (
-  before: ReadonlyArray<ServerProviderModel>,
-  models: ReadonlyArray<ServerProviderModel>,
-): ReadonlyArray<ServerProviderModel> => {
-  const kept = before.find(({ isDefault }) => isDefault === true)?.slug;
-  return !models.some(({ slug }) => slug === kept)
-    ? models
-    : models.map(({ isDefault: _agents, ...model }) =>
-        model.slug === kept ? { ...model, isDefault: true } : model,
-      );
-};
-
 /** Ends a terminal's program however it takes that, and waits for it. */
 const endTerminal = Effect.fn("AcpVmSignIn.endTerminal")(function* (
   terminal: PtyAdapter.PtyProcess,
@@ -201,12 +188,7 @@ export const makeAcpVmSignIn = Effect.fn("AcpVmSignIn.make")(function* (options:
         failure("refresh-models", `OpenCode could not list its models. ${cause.message}`),
       ),
     );
-    yield* save({
-      signedIn,
-      models: withDefaultOf(before, models),
-      freeModels,
-      checked: true,
-    });
+    yield* save({ signedIn, models, freeModels, checked: true });
   });
   const makeEnd = () => Deferred.makeUnsafe<never, ProviderSetupError>();
   let looksEnd = makeEnd();
