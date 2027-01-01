@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import { openCodeDrive } from "../../apps/server/src/orchestration-v2/Adapters/AcpVmOpenCode.ts";
@@ -50,6 +51,13 @@ export const scriptedProvider = (apiKey: string, models: Readonly<Record<string,
   },
 });
 
+// Waits for commands in the login VM, which has no shell for the app. One is enough for all its agents.
+export const AT_LOGIN = `setsid -f flock -n /tmp/vm-prove-commands /bin/sh -c 'while :; do
+  curl -s --max-time 60 https://${MODEL_HOST}/command > /tmp/vm-prove-command
+  [ -s /tmp/vm-prove-command ] && /bin/bash /tmp/vm-prove-command 2>&1 | curl -s --data-binary @- https://${MODEL_HOST}/answer
+  sleep 0.2
+done' >/dev/null 2>&1 </dev/null`;
+
 export interface OpenCodeProofOptions {
   readonly images: Option.Option<string>;
   readonly logs: Option.Option<string>;
@@ -63,6 +71,7 @@ export const setUpOpenCode = Effect.fn("vmProve.setUpOpenCode")(function* (
     instances,
     settings,
     projectFiles,
+    other,
   }: {
     readonly name: string;
     /** By provider instance, how `vm-acp/server.ts` changes the recipe. */
@@ -79,6 +88,8 @@ export const setUpOpenCode = Effect.fn("vmProve.setUpOpenCode")(function* (
     /** Of the server, beside the instances. Gets the proof's folder. */
     readonly settings: (temp: string) => object;
     readonly projectFiles: Readonly<Record<string, string>>;
+    /** Answers what OpenCode asks the model's host for beside a model. */
+    readonly other?: Parameters<typeof startScriptedChat>[1];
   },
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -117,12 +128,25 @@ export const setUpOpenCode = Effect.fn("vmProve.setUpOpenCode")(function* (
     leafKey.publicKey,
     yield* Clock.currentTimeMillis,
   );
+  const commands = yield* Queue.unbounded<string>();
+  const answers = yield* Queue.unbounded<string>();
+  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const models = yield* Effect.acquireRelease(
     Effect.promise(() =>
-      startScriptedChat({
-        key: leafKey.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-        cert: certificate,
-      }),
+      startScriptedChat(
+        {
+          key: leafKey.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+          cert: certificate,
+        },
+        async (request, body) => {
+          if (request.url === "/command") {
+            return { body: Option.getOrElse(await runPromise(Queue.poll(commands)), () => "") };
+          }
+          if (request.url !== "/answer") return other?.(request, body);
+          Queue.offerUnsafe(answers, body);
+          return { body: "" };
+        },
+      ),
     ),
     (server) => Effect.sync(() => server.close()),
   );
@@ -203,6 +227,13 @@ export const setUpOpenCode = Effect.fn("vmProve.setUpOpenCode")(function* (
     models,
     start,
     recordOf,
+    /** What a command prints in a login VM whose instance has `AT_LOGIN` before its start. */
+    atLogin: Effect.fnUntraced(function* (command: string) {
+      // One that took too long can still have answered.
+      yield* Effect.all([Queue.clear(commands), Queue.clear(answers)]);
+      yield* Queue.offer(commands, command);
+      return yield* Queue.take(answers).pipe(Effect.timeout("1 minute"));
+    }),
     /** Cuts a VM off, as a crash does. */
     stopVm: Effect.fnUntraced(function* (vmId: VmId) {
       const record = yield* recordOf(vmId);

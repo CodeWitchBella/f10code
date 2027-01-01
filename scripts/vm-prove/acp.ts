@@ -54,6 +54,7 @@ import {
   THREAD_HOST,
 } from "./acp-login.ts";
 import { proveOpenCode } from "./acp-opencode.ts";
+import { proveOpenCodeThreads } from "./acp-opencode-threads.ts";
 import { allowInVms, ECHO_SERVER, LATE_SERVER } from "./codex-parity.ts";
 import { needleFor } from "./guest-probe.ts";
 import {
@@ -931,16 +932,20 @@ const command = Command.make(
       ),
       Flag.optional,
     ),
-    part: Flag.Literals("part", ["all", "agents", "opencode"]).pipe(
-      Flag.withDescription("Only the scripted agents or only OpenCode. Two parts can run at once."),
+    part: Flag.Literals("part", ["all", "agents", "opencode", "opencode-threads"]).pipe(
+      Flag.withDescription(
+        "Only the scripted agents, OpenCode's tools and sign-in, or what its threads do. Parts can run at once.",
+      ),
       Flag.withDefault("all"),
     ),
   },
   Effect.fn("vmProve.acpCommand")(function* (options) {
     yield* reportProof("vm:prove:acp", (run) =>
       Effect.gen(function* () {
-        if (options.part !== "opencode") yield* Effect.scoped(prove(options, run));
-        if (options.part !== "agents") yield* Effect.scoped(proveOpenCode(options, run));
+        const runs = (part: string) => options.part === "all" || options.part === part;
+        if (runs("agents")) yield* Effect.scoped(prove(options, run));
+        if (runs("opencode")) yield* Effect.scoped(proveOpenCode(options, run));
+        if (runs("opencode-threads")) yield* Effect.scoped(proveOpenCodeThreads(options, run));
       }),
     );
   }, Effect.scoped),

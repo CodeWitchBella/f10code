@@ -39,13 +39,20 @@ const FAILURES: Readonly<Record<string, readonly [status: number, type: string]>
   quota: [402, "insufficient_quota"],
 };
 
+/** What it answers T3 Code itself, which asks without tools. */
+const OWN_ANSWERS = { title: "Scripted title", branch: "scripted-branch" };
+
 const textOf = ({ content }: ChatMessage) =>
   typeof content === "string" ? content : (content ?? []).map(({ text }) => text ?? "").join("\n");
 
 /** Listens on a free port of 127.0.0.1. What `other` answers, it doesn't answer itself. */
 export const startScriptedChat = async (
   tls: NodeHttps.ServerOptions,
-  other: (route: string, body: string) => Promise<string | undefined> = async () => undefined,
+  other: (
+    request: NodeHttp.IncomingMessage,
+    body: string,
+  ) => Promise<{ readonly status?: number; readonly body: string } | undefined> = async () =>
+    undefined,
 ) => {
   const seen: Array<SeenChat> = [];
   const reports: Array<string> = [];
@@ -77,7 +84,12 @@ export const startScriptedChat = async (
       name === undefined
         ? {
             role: "assistant",
-            content: calls.length === 0 ? "scripted reply" : JSON.stringify(outputs.map(textOf)),
+            content:
+              request.tools === undefined
+                ? JSON.stringify(OWN_ANSWERS)
+                : calls.length === 0
+                  ? "scripted reply"
+                  : JSON.stringify(outputs.map(textOf)),
           }
         : {
             role: "assistant",
@@ -116,8 +128,8 @@ export const startScriptedChat = async (
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", async () => {
       const body = Buffer.concat(chunks).toString();
-      const own = await other(request.url ?? "", body);
-      if (own !== undefined) return response.end(own);
+      const own = await other(request, body);
+      if (own !== undefined) return response.writeHead(own.status ?? 200).end(own.body);
       if (request.url === "/report") {
         reports.push(body);
         return response.end();
