@@ -36,6 +36,7 @@ import {
 import * as EffectAcpErrors from "effect-acp/errors";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -51,6 +52,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ServerConfig from "../../config.ts";
 import { HOST_THREADS_REFUSED } from "../../hostThreads.ts";
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
+import { decodeGuestText, runGuestCommand } from "../../vm/guestCommand.ts";
 import { makeVmAgentProcess, vmAgentHandle } from "../../vm/VmAgentProcess.ts";
 import { makeStageVmAttachments } from "../../vm/VmAttachments.ts";
 import { type VmLoginRecipe, VmLoginProcesses, VmLoginRecipes } from "../../vm/VmLoginAgents.ts";
@@ -77,7 +79,18 @@ const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 export class AcpVmRefusedError extends Schema.TaggedError<AcpVmRefusedError>()(
   "AcpVmRefusedError",
   {
-    reason: Schema.Literals(["attachments", "broken", "ended", "host", "missingThread", "onHost"]),
+    reason: Schema.Literals([
+      "attachments",
+      "broken",
+      "crashed",
+      "ended",
+      "full",
+      "host",
+      "missingThread",
+      "onHost",
+    ]),
+    /** How many threads have an agent in the login VM that is `full`. */
+    threads: Schema.optionalKey(Schema.Number),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {
@@ -89,8 +102,12 @@ export class AcpVmRefusedError extends Schema.TaggedError<AcpVmRefusedError>()(
         return "T3 Code could not copy this message's attachments into the thread's VM. Send the message again.";
       case "broken":
         return "The agent sent something that T3 Code can't take, or stopped reading what it gets, so it was ended. Send the message again.";
+      case "crashed":
+        return "The agent ended unexpectedly. Send the message again.";
       case "ended":
         return "The agent ended with this thread's VM. Send the message again.";
+      case "full":
+        return `${this.threads ?? "Too many"} threads are using this provider, which is as many as the VM with its sign-in has memory for. Stop one or wait until one is done, then send the message again a few minutes later. With more memory per VM in the settings, more can run at once.`;
       case "missingThread":
         return "The thread that the agent should run for could not be found, so no VM was started for it.";
       case "onHost":
@@ -121,6 +138,11 @@ const processError = (method: "read" | "spawn" | "wake", description: string, ca
     description,
     ...(cause === undefined ? {} : { cause }),
   });
+
+const crashed = () => {
+  const cause = new AcpVmRefusedError({ reason: "crashed" });
+  return processError("read", cause.message, cause);
+};
 
 const brokenError = (cause: unknown) => {
   if (isForeignTool(cause)) return processError("read", cause.message, cause);
@@ -213,6 +235,53 @@ interface AgentHome {
 const IN_EMPTY_FOLDER =
   'mkdir -p "$1" && cd "$1" && find . -ignore_readdir_race -mindepth 1 -delete && shift && exec "$@"';
 
+/**
+ * What a thread's agent may take of a login VM's memory. OpenCode took 250 MiB in a new thread, and
+ * with none left, every thread's agent crawls. The rest is for the system and for longer threads.
+ */
+const MEMORY_PER_THREAD_MIB = 350;
+
+const MEMORY_TOTAL = /^MemTotal:\s+(\d+) kB$/mu;
+
+/** How many threads' agents fit. The VM can be from before its memory setting was changed. */
+const mostThreadsIn = Effect.fnUntraced(function* (handle: VmHandle) {
+  const read = yield* runGuestCommand(handle, {
+    command: ["cat", "/proc/meminfo"],
+    cwd: VM_GUEST_HOME,
+    maxOutputBytes: 64 * 1024,
+    timeout: Duration.seconds(10),
+  });
+  const said = Option.match(read, {
+    onNone: () => "",
+    onSome: ({ stdout }) => decodeGuestText(stdout),
+  });
+  const mib = Number(MEMORY_TOTAL.exec(said)?.[1] ?? 0) / 1024;
+  return Math.max(1, Math.floor(mib / MEMORY_PER_THREAD_MIB));
+});
+
+/** A recipe's agent in its login VM, which takes `folder` for the project's. */
+const loginHome = (
+  handle: VmHandle,
+  folder: string,
+  command: ReadonlyArray<string>,
+  recipe: VmLoginRecipe,
+) => ({
+  home: {
+    handle,
+    command: ["/bin/sh", "-c", IN_EMPTY_FOLDER, "sh", folder, ...(recipe.command ?? command)],
+    env: { ...VM_GUEST_PROXY_ENV, ...recipe.env },
+    startsIn: VM_GUEST_HOME,
+    cwd: folder,
+  },
+  login: {
+    calls: makeLoginToolCalls(recipe, folder),
+    commands: recipe.commands,
+    defaultMode: recipe.defaultMode,
+    explain: recipe.explain,
+    notice: recipe.notice,
+  },
+});
+
 /** A process in the instance's login VM, with a token for this thread's tools and nothing else of it. */
 const openLoginHome = Effect.fn("AcpVm.openLoginHome")(function* (
   instanceId: ProviderInstanceId,
@@ -221,27 +290,22 @@ const openLoginHome = Effect.fn("AcpVm.openLoginHome")(function* (
   recipe: VmLoginRecipe,
 ) {
   const work = yield* makeVmWorkTools(place);
-  const { token, end } = yield* (yield* VmLoginProcesses).start({
-    instanceId,
-    threadId: place.threadId,
-    work: work.handler,
-  });
   const handle = yield* (yield* VmRuntime).loginVm(instanceId);
+  const threads = yield* mostThreadsIn(handle);
+  const started = yield* (yield* VmLoginProcesses).start(
+    { instanceId, threadId: place.threadId, work: work.handler },
+    threads,
+  );
+  if (started === undefined) return yield* new AcpVmRefusedError({ reason: "full", threads });
+  const { token, end } = started;
+  const { home, login } = loginHome(handle, place.folder, command, recipe);
   return {
-    handle,
-    command: ["/bin/sh", "-c", IN_EMPTY_FOLDER, "sh", place.folder, ...(recipe.command ?? command)],
-    env: { ...VM_GUEST_PROXY_ENV, ...recipe.env },
-    startsIn: VM_GUEST_HOME,
-    cwd: place.folder,
+    ...home,
     mcpHeaders: [{ name: "Authorization", value: `Bearer ${token}` }],
     login: {
-      calls: makeLoginToolCalls(recipe, place.folder),
+      ...login,
       stopCalls: work.stopCalls,
       projectInstructions: work.projectInstructions,
-      commands: recipe.commands,
-      defaultMode: recipe.defaultMode,
-      explain: recipe.explain,
-      notice: recipe.notice,
       // Its VM can end without a shutdown, and what an agent just wrote is on no disk yet.
       afterPrompt: handle.spawn({ command: ["sync"], cwd: VM_GUEST_HOME, env: {} }).pipe(
         Effect.flatMap(({ exit }) => exit),
@@ -280,7 +344,10 @@ const guardedHandle = Effect.fn("AcpVm.guardedHandle")(function* (
     // Again, since JSON can write the same text in another way.
     return on === undefined ? [] : [bytes(login?.hideToken(on) ?? on)];
   });
-  const exitCode = Effect.mapError(guest.exitCode, brokenError);
+  const exited = Effect.mapError(guest.exitCode, brokenError);
+  // Its code would have the user look for its output in the server's logs, where it isn't.
+  const exitCode =
+    login === undefined ? exited : Effect.flatMap(exited, () => Effect.fail(crashed()));
   return vmAgentHandle({
     ...guest,
     // The host logs it, and this agent's can hold its sign-in.

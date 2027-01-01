@@ -41,6 +41,8 @@ interface Call {
   readonly tool: string;
   /** Undefined once the call has ended. */
   readonly input: Fields | undefined;
+  /** What an update of the call says it is of. */
+  readonly of: { readonly sessionId: unknown; readonly toolCallId: unknown };
 }
 
 const fieldsOf = (value: unknown): Fields => (Predicate.isObject(value) ? { ...value } : {});
@@ -146,7 +148,12 @@ export const makeLoginToolCalls = (
     calls.delete(key);
     const oldest = calls.keys().next().value;
     if (calls.size >= MAX_CALLS && oldest !== undefined) calls.delete(oldest);
-    calls.set(key, { server, tool: name, input: isEnded(call.status) ? undefined : input });
+    calls.set(key, {
+      server,
+      tool: name,
+      input: isEnded(call.status) ? undefined : input,
+      of: { sessionId: session, toolCallId: call.toolCallId },
+    });
     const content = textContent(said);
     const plain: Fields = { ...call, ...(content === undefined ? {} : { content }) };
     if (server !== WORK_SERVER) return plain;
@@ -225,6 +232,17 @@ export const makeLoginToolCalls = (
     }
   });
 
+  /** The ends of the calls that still run, for an agent that failed and says no more of them. */
+  const failOpen = Effect.suspend(() =>
+    Effect.forEach(
+      [...calls.values()].filter(({ input }) => input !== undefined),
+      ({ of: { sessionId, toolCallId } }) => {
+        const said = { sessionUpdate: "tool_call_update", toolCallId, status: "failed" };
+        return Effect.map(shown(sessionId, said), (update) => ({ sessionId, update }));
+      },
+    ),
+  );
+
   /** The parameters of a question to the user, which can be about a tool call. */
   const question = Effect.fnUntraced(function* (params: unknown) {
     if (!Predicate.isObject(params)) return params;
@@ -240,5 +258,5 @@ export const makeLoginToolCalls = (
     };
   });
 
-  return { update, question, endTurn };
+  return { update, question, endTurn, failOpen };
 };

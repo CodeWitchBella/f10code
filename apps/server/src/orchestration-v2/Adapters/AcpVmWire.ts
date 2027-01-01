@@ -132,6 +132,7 @@ interface AcpVmWireOptions {
 
 /** What becomes of a message: some go on, some are answered here, and some do neither. */
 interface Passed {
+  /** One message on each line. */
   readonly on?: string;
   readonly back?: string;
 }
@@ -536,18 +537,26 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
         const request = asked.get(String(id));
         if (request === undefined) return NOTHING;
         asked.delete(String(id));
+        const closed: Array<string> = [];
         // A message that steers a turn is a prompt beside the first.
         if (request === "session/prompt" && ![...asked.values()].includes(request)) {
           yield* stopCalls;
-          yield* options.login?.calls.endTurn ?? Effect.void;
+          yield* calls?.endTurn ?? Effect.void;
+          if (error != null && calls !== undefined) {
+            for (const call of yield* calls.failOpen) {
+              closed.push(message({ method: "session/update", params: hostIds.update(call) }));
+            }
+          }
           yield* options.login?.afterPrompt ?? Effect.void;
         }
         if (SETS_UP.has(request) && text.length > MAX_SHARED_CHARS) {
           return yield* protocolError("The agent in this VM sent a list that is too long.");
         }
         if (request === "initialize") takesHttp = takesHttpMcp(result);
-        if (error != null)
-          return { on: message({ id, error: agentError(error, options.login?.explain) }) };
+        if (error != null) {
+          const failed = message({ id, error: agentError(error, options.login?.explain) });
+          return { on: [...closed, failed].join("\n") };
+        }
         if (!OPENS_SESSION.has(request)) return { on: message({ id, result }) };
         const answer = (opened: unknown) => message({ id, result: hostIds.opened(opened) });
         const mode = options.login?.defaultMode;

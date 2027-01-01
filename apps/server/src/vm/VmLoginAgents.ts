@@ -65,8 +65,21 @@ interface LoginProcess {
 const makeProcesses = () => {
   const running = new Map<string, LoginProcess & { readonly ended: Deferred.Deferred<void> }>();
   return {
-    /** Lets a process in, with the token it gives, until `end` or the end of the scope. */
-    start: Effect.fn("VmLoginProcesses.start")(function* (process: LoginProcess) {
+    /**
+     * Lets a process in, with the token it gives, until `end` or the end of the scope. Undefined
+     * when as many other threads as `mostThreads` have one: a thread may have two for a moment.
+     */
+    start: Effect.fn("VmLoginProcesses.start")(function* (
+      process: LoginProcess,
+      mostThreads: number,
+    ) {
+      const others = new Set(
+        [...running.values()]
+          .filter(({ instanceId }) => instanceId === process.instanceId)
+          .map(({ threadId }) => threadId),
+      );
+      others.delete(process.threadId);
+      if (others.size >= mostThreads) return undefined;
       const token = NodeCrypto.randomBytes(32).toString("hex");
       const ended = yield* Deferred.make<void>();
       const end = Effect.suspend(() => {
