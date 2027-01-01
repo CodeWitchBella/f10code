@@ -23,7 +23,11 @@ import {
   signInKeyText,
 } from "@t3tools/client-runtime/provider-instance-settings";
 import { providerModelsForDisplay } from "@t3tools/client-runtime/provider-models";
-import { takesVariables, vmSettingsForm } from "@t3tools/client-runtime/vm-providers";
+import {
+  ignoredSettingsNote,
+  takesVariables,
+  vmSettingsForm,
+} from "@t3tools/client-runtime/vm-providers";
 import type { AcpRegistryUrlAuthAction } from "@t3tools/contracts/acpRegistry";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
@@ -291,6 +295,7 @@ export function ProviderInstanceDetail({
   const environmentFieldNames = new Set(signInKey ? [signInKey.name] : []);
   const updateEnvironment = (environment: ReadonlyArray<ProviderInstanceEnvironmentVariable>) =>
     onUpdate(withProviderEnvironment(instance, environment));
+  const ignoredSettings = ignoredSettingsNote(instance);
   const nameSave = useSaveFeedback();
   const usageSave = useSaveFeedback();
   const accountRows = account({
@@ -621,67 +626,71 @@ export function ProviderInstanceDetail({
         ) : null}
       </SettingsSection>
 
-      {takesVariables(instance.driver) ? (
-        <SettingsSection title={gt`Launch settings`} {...inertWhenReadOnly}>
-          {managedRuntime ??
-            (driverOption ? (
-              <ProviderSettingsForm
-                definition={vmSettingsForm(driverOption, instance.config)}
-                part="launch"
-                value={instance.config}
-                idPrefix={`provider-instance-${instanceId}`}
-                onChange={(config) => onUpdate(withProviderConfig(instance, config))}
-                managed={
-                  instanceLocks && { keys: instanceLocks.configKeys, reason: instanceLocks.reason }
-                }
-                environmentId={environmentId}
-              />
-            ) : (
-              <SettingsRow
-                title={gt`Not supported`}
-                description={
-                  (instance.driver === "grok" ? provider?.unavailableReason : undefined) ?? (
-                    <T>
-                      This provider uses{" "}
-                      <code className="text-foreground">
-                        <Var>{String(instance.driver)}</Var>
-                      </code>
-                      , which this version of T3 Code doesn't include. Its settings are kept.
-                    </T>
-                  )
-                }
-              />
-            ))}
-          <div inert={instanceLocks?.wholeEnvironment}>
-            {instanceLocks?.wholeEnvironment ? (
-              <div className="px-3 pt-3 sm:px-4">
-                <ManagedNotice>{instanceLocks.reason}</ManagedNotice>
-              </div>
-            ) : null}
-            <div className={instanceLocks?.wholeEnvironment ? "opacity-50" : undefined}>
-              <ProviderEnvironmentSection
-                environment={providerEnvironmentWithoutNames(
-                  instance.environment,
-                  environmentFieldNames,
-                )}
-                onChange={(environment) =>
-                  onUpdate(
-                    withGenericProviderEnvironment(instance, environmentFieldNames, environment),
-                  )
-                }
-                secretSources={secretSources}
-                environmentId={environmentId}
-                managed={
-                  instanceLocks && {
-                    names: instanceLocks.environmentNames,
-                    reason: instanceLocks.reason,
-                  }
-                }
-              />
+      <SettingsSection
+        title={gt`Launch settings`}
+        hidden={!takesVariables(instance.driver) && ignoredSettings === null}
+        description={ignoredSettings === null ? undefined : m(ignoredSettings)}
+        {...inertWhenReadOnly}
+      >
+        {managedRuntime ??
+          (driverOption ? (
+            <ProviderSettingsForm
+              definition={vmSettingsForm(driverOption, instance.config)}
+              part="launch"
+              value={instance.config}
+              idPrefix={`provider-instance-${instanceId}`}
+              onChange={(config) => onUpdate(withProviderConfig(instance, config))}
+              managed={
+                instanceLocks && { keys: instanceLocks.configKeys, reason: instanceLocks.reason }
+              }
+              environmentId={environmentId}
+            />
+          ) : (
+            <SettingsRow
+              title={gt`Not supported`}
+              description={
+                (instance.driver === "grok" ? provider?.unavailableReason : undefined) ?? (
+                  <T>
+                    This provider uses{" "}
+                    <code className="text-foreground">
+                      <Var>{String(instance.driver)}</Var>
+                    </code>
+                    , which this version of T3 Code doesn't include. Its settings are kept.
+                  </T>
+                )
+              }
+            />
+          ))}
+        <div inert={instanceLocks?.wholeEnvironment}>
+          {instanceLocks?.wholeEnvironment ? (
+            <div className="px-3 pt-3 sm:px-4">
+              <ManagedNotice>{instanceLocks.reason}</ManagedNotice>
             </div>
+          ) : null}
+          <div className={instanceLocks?.wholeEnvironment ? "opacity-50" : undefined}>
+            <ProviderEnvironmentSection
+              unused={!takesVariables(instance.driver)}
+              environment={providerEnvironmentWithoutNames(
+                instance.environment,
+                environmentFieldNames,
+              )}
+              onChange={(environment) =>
+                onUpdate(
+                  withGenericProviderEnvironment(instance, environmentFieldNames, environment),
+                )
+              }
+              secretSources={secretSources}
+              environmentId={environmentId}
+              managed={
+                instanceLocks && {
+                  names: instanceLocks.environmentNames,
+                  reason: instanceLocks.reason,
+                }
+              }
+            />
           </div>
-        </SettingsSection>
-      ) : null}
+        </div>
+      </SettingsSection>
 
       <SettingsSection title={gt`Appearance`}>
         <SettingsRow

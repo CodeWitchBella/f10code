@@ -24,6 +24,8 @@ function toneColors(theme: Theme, tone: ButtonTone) {
 /** apps/mobile's Button: a 44 pt capsule in one of its tones, muted while disabled. */
 export function Button(props: {
   readonly label: string;
+  /** What a screen reader says for a label that is only a sign. */
+  readonly accessibilityTitle?: string;
   readonly onPress: () => void;
   readonly tone?: ButtonTone;
   readonly icon?: string;
@@ -40,6 +42,9 @@ export function Button(props: {
     <Pressable
       onPress={props.onPress}
       disabled={disabled}
+      {...(props.accessibilityTitle === undefined
+        ? {}
+        : { accessibilityTitle: props.accessibilityTitle })}
       layout={{
         flexDirection: "row",
         alignItems: "center",

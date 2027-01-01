@@ -97,6 +97,7 @@ describe("mobile model mentions", () => {
     driver: ProviderDriverKind.make("codex"),
     enabled: true,
     installed: true,
+    supportsVmIsolation: true,
     version: null,
     status: "ready",
     auth: { status: "authenticated" },

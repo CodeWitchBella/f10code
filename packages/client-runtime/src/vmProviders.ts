@@ -1,4 +1,8 @@
-import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
+  ProviderDriverKind,
+  type ProviderInstanceConfig,
+  type ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { isVmAcpAgent, isVmDriver } from "@t3tools/contracts/vm";
@@ -50,6 +54,28 @@ export const offersManualAgents: boolean = false;
 
 /** Whether what starts an instance takes environment variables, which an ACP agent in a VM doesn't. */
 export const takesVariables = (driver: string): boolean => !isAcpDriver(driver);
+
+/**
+ * What an OpenCode instance's page says when it has saved settings that do nothing in a VM, such as
+ * the command and variables of an instance from upstream's T3 Code.
+ */
+export function ignoredSettingsNote({
+  driver,
+  config,
+  environment = [],
+}: Pick<ProviderInstanceConfig, "driver" | "config" | "environment">): string | null {
+  if (!isAcpDriver(driver) || !runsVmAcpAgent(config)) return null;
+  const { commandArgs } = config as { readonly commandArgs?: unknown };
+  return readProviderConfigText(config, "commandPath") !== null ||
+    readProviderConfigText(config, "authMethodId") !== null ||
+    (readProviderConfigText(config, "distribution") ?? "auto") !== "auto" ||
+    (Array.isArray(commandArgs) && commandArgs.length > 0) ||
+    environment.length > 0
+    ? msg(
+        "Some saved settings of this provider aren't used in a VM: its command, sign-in method or environment variables.",
+      )
+    : null;
+}
 
 /** An instance as its page shows it, without the settings that do nothing. */
 export function describeInVm(

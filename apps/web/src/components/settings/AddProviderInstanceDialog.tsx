@@ -365,7 +365,7 @@ export function AddProviderInstanceDialog({
     choice.kind === "provider"
       ? defaultNewProviderName(driver, taken)
       : choice.kind === "agent"
-        ? defaultAcpAgentName(choice.agent, taken)
+        ? defaultAcpAgentName(choice.agent, settings)
         : "";
   const label = draft.label ?? suggestedLabel;
   const instanceId = newProviderInstanceId(

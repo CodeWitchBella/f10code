@@ -286,6 +286,8 @@ interface ProviderEnvironmentSectionProps {
   ) => SaveResult;
   /** Variables an administrator's policy pins: listed by name, never editable or removable. */
   readonly managed?: { readonly names: ReadonlySet<string>; readonly reason: string } | undefined;
+  /** They do nothing, so they can be removed, but not added. */
+  readonly unused?: boolean;
   readonly secretSources?: ReadonlyArray<SecretSource>;
   readonly environmentId?: EnvironmentId | undefined;
 }
@@ -324,6 +326,7 @@ export function ProviderEnvironmentSection(props: ProviderEnvironmentSectionProp
     publishable !== null &&
     !providerEnvironmentsEqual(publishable, props.environment);
 
+  if (props.unused === true && rows.length === 0) return null;
   return (
     <SettingsRow
       title={
@@ -335,12 +338,18 @@ export function ProviderEnvironmentSection(props: ProviderEnvironmentSectionProp
           />
         </>
       }
-      description={gt`Set each time this provider starts, for example an API key or a base URL.`}
+      description={
+        props.unused === true
+          ? gt`Saved, but not used in a VM. Remove those you no longer need.`
+          : gt`Set each time this provider starts, for example an API key or a base URL.`
+      }
       control={
-        <Button type="button" size="sm" variant="outline" onClick={addVariable}>
-          <PlusIcon />
-          <T>Add variable</T>
-        </Button>
+        props.unused === true ? null : (
+          <Button type="button" size="sm" variant="outline" onClick={addVariable}>
+            <PlusIcon />
+            <T>Add variable</T>
+          </Button>
+        )
       }
     >
       {rows.length > 0 ? (

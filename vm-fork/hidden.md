@@ -184,5 +184,5 @@ The code behind each entry is still there; **Where** names the condition that hi
 - **To bring it back:** each setting needs a reason why it can't start a program in the login VM. An account needs a look at what it brings, and its hosts.
   The built-in OpenCode needs an adapter for VMs of its own.
 - **Where:** `VM_ACP_AGENTS` and `isVmAcpAgent` in `packages/contracts/src/vm.ts`, the forms that ask it in
-  `packages/client-runtime/src/providerSettingsForm.ts` and `newProvider.ts`, and `AcpVmOpenCodeSignIn.ts` in
+  `packages/client-runtime/src/vmProviders.ts` and `newProvider.ts`, and `AcpVmOpenCodeSignIn.ts` in
   `apps/server/src/orchestration-v2/Adapters`.

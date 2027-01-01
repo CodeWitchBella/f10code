@@ -60,6 +60,8 @@ export default function ProviderAuthTerminal({
         created = terminal;
         written.current = 0;
         setSurface(terminal);
+        // On a touch screen the focus opens the keyboard over the page.
+        if (!window.matchMedia("(pointer: coarse)").matches) terminal.focus();
       })
       .catch(() => setError(gt`Could not load the sign-in terminal. Cancel and retry sign-in.`));
     return () => {

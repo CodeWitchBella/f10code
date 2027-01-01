@@ -55,11 +55,12 @@ export function signInTerminalRows(
         paddingBottom: 10,
       }}
     >
-      {SIGN_IN_TERMINAL_KEYS.map(({ id, glyph, data }) => (
+      {SIGN_IN_TERMINAL_KEYS.map(({ id, glyph, name, data }) => (
         <Button
           key={id}
           compact
           label={glyph}
+          accessibilityTitle={m(name)}
           disabled={props.disabled}
           onPress={() => props.onKey(data)}
         />

@@ -278,6 +278,7 @@ it("starts a new chat on the model and options the last one was sent with", asyn
     driver: instanceId,
     enabled: true,
     installed: true,
+    supportsVmIsolation: true,
     auth: { status: "authenticated" },
     models: [{ slug: model, name: model, isCustom: false, isDefault: true, capabilities: null }],
   });

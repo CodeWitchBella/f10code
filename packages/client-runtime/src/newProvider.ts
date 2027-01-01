@@ -47,6 +47,7 @@ import {
   describeProviderInstance,
   managedInstanceLocks,
   managedProviderEnableDenial,
+  providerInstanceName,
   readProviderConfigText,
   type ProviderInstanceDescription,
 } from "./providerInstanceSettings.ts";
@@ -203,18 +204,18 @@ export function defaultNewProviderName(
 /** The same for an agent of the ACP Registry, whose own name the instance has: "OpenCode 2". */
 export function defaultAcpAgentName(
   { name }: Pick<AcpRegistrySearchAgent, "name">,
-  taken: ReadonlySet<string>,
+  ...settings: ReadonlyArray<Pick<ServerSettings, "providerInstances">>
 ): string {
-  const idWith = (ids: ReadonlySet<string>) =>
-    newProviderInstanceId(
-      {
-        driver: ProviderDriverKind.make(ACP_REGISTRY_DRIVER),
-        label: name,
-        instanceIdOverride: null,
-      },
-      ids,
-    );
-  return `${name}${idWith(taken).slice(idWith(new Set()).length).replace("_", " ")}`;
+  const used = new Set(
+    settings.flatMap(({ providerInstances }) =>
+      Object.values(providerInstances ?? {}).map((instance) =>
+        providerInstanceName(instance).toLowerCase(),
+      ),
+    ),
+  );
+  let free = name;
+  for (let number = 2; used.has(free.toLowerCase()); number += 1) free = `${name} ${number}`;
+  return free;
 }
 
 const INSTANCE_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
@@ -1067,7 +1068,7 @@ export function newProviderView(
     ...shown.draft,
     label:
       unnamedAgent !== undefined
-        ? defaultAcpAgentName(unnamedAgent, taken)
+        ? defaultAcpAgentName(unnamedAgent, ...ready.map(({ config }) => config.settings))
         : shown.named || !needsName
           ? shown.draft.label
           : "",
@@ -1090,7 +1091,7 @@ export function newProviderView(
     sentBefore?.instanceId ??
     draft.chatGptId ??
     newProviderInstanceId(
-      // The ID gets a number of its own.
+      // The ID gets a number of its own, or none.
       unnamedAgent === undefined ? draft : { ...draft, label: unnamedAgent.name },
       taken,
     );

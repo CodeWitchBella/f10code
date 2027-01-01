@@ -20,6 +20,7 @@ import {
   readProviderConfigBoolean,
   readSelectValue,
 } from "@t3tools/client-runtime/provider-settings-form";
+import { takesVariables } from "@t3tools/client-runtime/vm-providers";
 import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
 import { isSecretReference } from "@t3tools/contracts/settingsSecretValue";
 import { useGT } from "gt-react-native";
@@ -230,12 +231,16 @@ export function ProviderEnvironmentSection({
   const gt = useGT();
   const { environment, locks } = description;
   const disabled = pageDisabled || locks?.wholeEnvironment === true;
+  const used = takesVariables(description.instance.driver);
+  if (!used && environment.length === 0) return null;
   return (
     <SettingsSection
       title={gt`Environment variables`}
       separated
       footer={footerOf(
-        gt`Set each time this provider starts, for example an API key or a base URL.`,
+        used
+          ? gt`Set each time this provider starts, for example an API key or a base URL.`
+          : gt`Saved, but not used in a VM. Remove those you no longer need.`,
         locks !== undefined &&
           (locks.wholeEnvironment ||
             environment.some((variable) => locks.environmentNames.has(variable.name)))
@@ -258,12 +263,14 @@ export function ProviderEnvironmentSection({
           onPress={() => onOpenVariable(variable.name)}
         />
       ))}
-      <ListActionRow
-        icon="plus"
-        label={gt`Add variable`}
-        disabled={disabled}
-        onPress={() => onOpenVariable(null)}
-      />
+      {used ? (
+        <ListActionRow
+          icon="plus"
+          label={gt`Add variable`}
+          disabled={disabled}
+          onPress={() => onOpenVariable(null)}
+        />
+      ) : null}
     </SettingsSection>
   );
 }

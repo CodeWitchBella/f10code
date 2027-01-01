@@ -22,6 +22,7 @@ import {
   providerSignedOutNote,
   providerSignOutNote,
   providerUsesCredentials,
+  signInMethodsNote,
   signsInOutsideApp,
 } from "@t3tools/client-runtime/provider-sign-in";
 import { useMessages, T, useGT, Var } from "gt-react-native";
@@ -58,6 +59,7 @@ import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActi
 import { ProblemRow } from "./components/ProblemRow";
 import { SettingsSection } from "./components/SettingsSection";
 import type { ProviderSignInKeyRow } from "./ProviderFields";
+import { makeSignInKeyQueue } from "@t3tools/client-runtime/sign-in-terminal";
 import { type SettingsTarget } from "./settings-environment-filter";
 import { SignInTerminalRows } from "./SignInTerminalRows";
 
@@ -120,6 +122,7 @@ export function ProviderAccount({
   const stacked = useWindowDimensions().fontScale >= 1.5;
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
+  const [queueKey] = useState(makeSignInKeyQueue);
   const [error, setError] = useState<string | null>(null);
   // The account chosen here, so the status can name it while OpenAI waits for it.
   const [requestedMethod, setRequestedMethod] = useState<string | null>(null);
@@ -147,6 +150,9 @@ export function ProviderAccount({
     const result = await command();
     pendingRef.current = false;
     setPending(false);
+    return succeeded(result);
+  }
+  function succeeded(result: AtomCommandResult<unknown, unknown>) {
     if (result._tag === "Success") return true;
     if (!isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
@@ -158,9 +164,11 @@ export function ProviderAccount({
     }
     return false;
   }
-  function send(response: ProviderAuthResponse) {
+  /** As `run`, without closing the rows meanwhile, so that quick presses of a key all count. */
+  const runKey: typeof run = async (command) => succeeded(await command());
+  function send(response: ProviderAuthResponse, runCommand = run) {
     if (!state?.flowId || !interaction) return Promise.resolve(false);
-    return run(() =>
+    return runCommand(() =>
       respond({
         environmentId,
         input: { instanceId, flowId: state.flowId!, interactionId: interaction.id, response },
@@ -221,7 +229,9 @@ export function ProviderAccount({
   const methodActions: MenuAction[] = methods.map((method) => ({
     id: `method:${method.id}`,
     title: method.name,
+    ...(method.description ? { subtitle: method.description } : {}),
   }));
+  const methodsNote = canSignIn ? signInMethodsNote(methods) : null;
   const removableMethods = methods.filter((method) => method.canRemove);
   const removeActions: MenuAction[] = removableMethods.length
     ? [
@@ -474,7 +484,9 @@ export function ProviderAccount({
               ? m(CHATGPT_SIGN_OUT_HINT)
               : hasSavedAccounts && canSignIn
                 ? m(CHATGPT_ACCOUNT_HINT)
-                : signInKey?.footer
+                : methodsNote !== null
+                  ? m(methodsNote)
+                  : signInKey?.footer
       }
     >
       <View
@@ -563,7 +575,7 @@ export function ProviderAccount({
               key="output"
               output={interaction.output}
               disabled={disabled}
-              onKey={(data) => void send({ type: "terminal", data })}
+              onKey={(data) => queueKey(() => send({ type: "terminal", data }, runKey))}
               onError={setError}
             />,
             <ListInputRow

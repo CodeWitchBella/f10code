@@ -30,7 +30,11 @@ import {
   getProviderRestartNotice,
   isProviderUpdateActive,
 } from "@t3tools/client-runtime/provider-update";
-import { describeInVm, takesVariables } from "@t3tools/client-runtime/vm-providers";
+import {
+  describeInVm,
+  ignoredSettingsNote,
+  takesVariables,
+} from "@t3tools/client-runtime/vm-providers";
 import { providerPageStatus } from "@t3tools/client-runtime/provider-page-text";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { ProviderSecretSetting } from "@t3tools/client-runtime/provider-secret-forms";
@@ -309,6 +313,7 @@ function ProviderDetail(props: {
       ? getProviderRestartNotice(provider)
       : null;
 
+  const ignoredSettings = ignoredSettingsNote(instance);
   const signInKey = providerSignInKeyRow({ description, disabled, onOpenSecret: openSecret });
 
   // One array, not components of several sections: the page spaces and scrolls to its own children.
@@ -319,6 +324,7 @@ function ProviderDetail(props: {
       separated
       {...footerOf(
         restartNotice ?? undefined,
+        ignoredSettings === null ? undefined : m(ignoredSettings),
         readOnly
           ? m(
               msg`This session can view ${{ environment: environment.label }}'s providers but can't change their settings.`,
@@ -477,7 +483,7 @@ function ProviderDetail(props: {
       description={description}
       providers={providers}
     />,
-    takesVariables(row.driver) ? (
+    takesVariables(row.driver) || description.environment.length > 0 ? (
       <ProviderEnvironmentSection
         key="environment"
         description={description}

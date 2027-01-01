@@ -9472,6 +9472,7 @@
   "e02e5f476042e71b": ["Wyczyść ", ["field"]],
   "0cb6a967590dccb3": ["Nazwa zmiennej środowiskowej ", ["number"]],
   "8b7c490563b1d818": ["Usuń zmienną środowiskową ", ["name"]],
+  "2c4502d2a570f804": "Zapisane, ale nieużywane w maszynie wirtualnej. Usuń te, których już nie potrzebujesz.",
   "3ee966dd3c55a8f6": "Ustawiane przy każdym uruchomieniu tego dostawcy, na przykład klucz API lub bazowy adres URL.",
   "809c4cb33e21de85": "Zmiany w pozostałych zmiennych zostaną zapisane, gdy poprawisz tę oznaczoną.",
   "834ec34e71d9b2f0": "Aby zmienić nazwę zapisanego sekretu lub zamienić go na zwykły tekst, wpisz ponownie jego wartość.",
@@ -9601,6 +9602,7 @@
   "ff96bb4d949b8f78": "Klucz Gemini lub ekspresowy klucz Vertex AI.",
   "945b72d3ecaa2705": "Identyfikator projektu, a nie jego nazwa.",
   "179f379d4573d10f": "np. dsh",
+  "f7c29ff5fa5041a6": "ChatGPT i klucz API OpenAI zastępują się nawzajem. Używane jest to, co dodasz jako ostatnie.",
   "81b67a788d03d542": ["Zalogowano przez: ", ["accounts"], "."],
   "41379495b4ddb3c5": ["Spowoduje to też wylogowanie Copilota w terminalu i wszystkich innych dostawców GitHub Copilot, którzy używają tego logowania na ", ["environment"], "."],
   "ec336e3052780942": "Spowoduje to usunięcie wszystkich logowań i kluczy API tego dostawcy.",
@@ -13436,6 +13438,7 @@
     " z ",
     ["branch"]
   ],
+  "91b674ecc2fe2a63": "Niektóre zapisane ustawienia tego dostawcy nie są używane w maszynie wirtualnej: polecenie, metoda logowania lub zmienne środowiskowe.",
   "55f8c16d1afad806": "Commity zostaną wypchnięte, gdy agent wypchnie swoją gałąź.",
   "14882746abdb30f3": "Współdzielona z innymi wątkami. Ten pracuje we własnym worktree.",
   "c30fa78d019751ea": "Współdzielona z innymi wątkami.",

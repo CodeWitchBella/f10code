@@ -1,5 +1,5 @@
-import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
-import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ProviderAuthMethod, ProviderAuthState } from "@t3tools/contracts/providerSetup";
+import { isProviderAvailable, type ServerProvider } from "@t3tools/contracts/server";
 import { type M, mSource, type Msg, msg } from "gt-i18n";
 
 import { getProviderClient } from "./providerClients.ts";
@@ -53,15 +53,16 @@ export const signsInOutsideApp = (
 
 /**
  * Whether a provider's page has anything to say or do about its account. Not for an agent that
- * works and that T3 Code can't sign in, such as a local one without accounts.
+ * works and that T3 Code can't sign in, such as a local one without accounts, or that can't run here.
  */
 export const providerAccountHasContent = (
   provider: ServerProvider,
   auth: Pick<ProviderAuthState, "phase" | "methods"> | null,
 ): boolean =>
-  (!signsInOutsideApp(provider, auth) && !isDiscoveringSignInMethods(provider, auth)) ||
-  (provider.enabled &&
-    (provider.auth.status === "unauthenticated" || !isProviderSnapshotHealthy(provider)));
+  isProviderAvailable(provider) &&
+  ((!signsInOutsideApp(provider, auth) && !isDiscoveringSignInMethods(provider, auth)) ||
+    (provider.enabled &&
+      (provider.auth.status === "unauthenticated" || !isProviderSnapshotHealthy(provider))));
 
 /** An Antigravity that runs on an API key or Agent Platform connects instead of signing in. */
 export const providerUsesCredentials = ({
@@ -87,6 +88,14 @@ export const keepsAgentSignIns = ({
   setup,
 }: Pick<ServerProvider, "driver" | "setup">): boolean =>
   driver === "acpRegistry" && setup?.canAuthenticate === true;
+
+/** What a phone's menu of sign-in methods says below it, as not every menu shows their descriptions. */
+export const signInMethodsNote = (
+  methods: ReadonlyArray<Pick<ProviderAuthMethod, "id">>,
+): string | null =>
+  ["chatgpt", "openai-key"].every((id) => methods.some((method) => method.id === id))
+    ? msg("ChatGPT and an OpenAI API key replace each other. The one you add last is used.")
+    : null;
 
 /** What an account row says while no sign-in runs. */
 export function providerAccountStatus(

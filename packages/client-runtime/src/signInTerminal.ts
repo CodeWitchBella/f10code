@@ -99,3 +99,19 @@ export const SIGN_IN_TERMINAL_KEYS: ReadonlyArray<{
   { id: "enter", glyph: "⏎", name: msg("Enter key"), data: "\r" },
   { id: "interrupt", glyph: "Ctrl-C", name: msg("Control C"), data: "\u0003" },
 ];
+
+/** Sends quick presses one after another, in their order. After one that fails the others are dropped. */
+export function makeSignInKeyQueue(): (send: () => Promise<boolean>) => void {
+  let last = Promise.resolve(true);
+  let waiting = 0;
+  return (send) => {
+    const before = waiting === 0 ? Promise.resolve(true) : last;
+    waiting += 1;
+    last = before
+      .then((sent) => sent && send())
+      .catch(() => false)
+      .finally(() => {
+        waiting -= 1;
+      });
+  };
+}

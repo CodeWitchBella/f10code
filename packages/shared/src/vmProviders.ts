@@ -23,6 +23,10 @@ const isPending = (provider: Readiness): boolean =>
   provider.status === "warning" &&
   provider.auth.status === "unknown";
 
+/** Whether the server lets a thread use the provider, which one that isn't checked yet may turn out to be. */
+export const runsVmThreads = (provider: Readiness): boolean =>
+  isPending(provider) || provider.supportsVmIsolation === true;
+
 /**
  * The providers that a new thread may preselect, in the given order: those the server starts a VM
  * thread on. All of them when there are none, so that the user sees what is wrong with one.
@@ -31,9 +35,7 @@ export function newThreadProviders<P extends Readiness>(
   providers: ReadonlyArray<P>,
 ): ReadonlyArray<P> {
   const ready = providers.filter(
-    (provider) =>
-      isPending(provider) ||
-      (provider.supportsVmIsolation === true && !vmProviderNotReady(provider)),
+    (provider) => isPending(provider) || (runsVmThreads(provider) && !vmProviderNotReady(provider)),
   );
   return ready.length > 0 ? ready : providers;
 }

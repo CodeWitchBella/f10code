@@ -15,7 +15,7 @@ import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerConfig as T3ServerConfig } from "@t3tools/contracts/server";
 import { resolveReportedProviderEnabled } from "@t3tools/contracts/settings";
 import { normalizeSelectionOptions } from "@t3tools/shared/model";
-import { yieldsNewThreads } from "@t3tools/shared/vmProviders";
+import { runsVmThreads, yieldsNewThreads } from "@t3tools/shared/vmProviders";
 import { withStoredModelOptions } from "@t3tools/client-runtime/model-option-memory";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
@@ -469,6 +469,7 @@ function computeModelOptions(
       !isProviderEnabledForProject(config, provider, projectId) ||
       !provider.installed ||
       provider.auth.status === "unauthenticated" ||
+      !runsVmThreads(provider) ||
       (provider.driver === "antigravity" && provider.availability === "unavailable")
     ) {
       continue;

@@ -9,6 +9,7 @@ import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { resolveReportedProviderEnabled } from "@t3tools/contracts/settings";
 import { getProviderOptionDescriptors } from "@t3tools/shared/model";
+import { runsVmThreads } from "@t3tools/shared/vmProviders";
 
 export type ModelOption = {
   readonly key: string;
@@ -126,6 +127,7 @@ function computeModelOptions(
       : provider.enabled) &&
     provider.installed &&
     provider.auth.status !== "unauthenticated" &&
+    runsVmThreads(provider) &&
     !(provider.driver === "antigravity" && provider.availability === "unavailable");
 
   for (const provider of config?.providers ?? []) {

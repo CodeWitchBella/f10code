@@ -577,7 +577,10 @@ function AgentsSection({
     setMoreOpen(true);
   }
   const showMore = moreOpen ?? false;
-  const acpAllowed = isDriverOffered(serverConfig, ACP_REGISTRY_DRIVER_KIND);
+  // One that is only off is turned on from its own row in the same list.
+  const acpAllowed =
+    isDriverOffered(serverConfig, ACP_REGISTRY_DRIVER_KIND) &&
+    !available.some(({ driver }) => driver === ACP_REGISTRY_DRIVER_KIND);
   const settings = serverConfig?.settings;
   const stateOf = (provider: ServerProvider) => welcomeAgentState(provider, settings);
   const setupModeLocked = (provider: ServerProvider) =>

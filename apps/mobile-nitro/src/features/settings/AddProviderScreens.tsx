@@ -278,7 +278,7 @@ function AgentChoices({ view, saving, change }: StepProps) {
                 ? m(msg("None of these environments is connected. What you entered is kept."))
                 : pending
                   ? m(msg("Searching the registry..."))
-                  : m(msg("No compatible agents found"))
+                  : `${m(msg("No compatible agents found"))}. ${m(msg("Only OpenCode runs in VMs so far."))}`
             }
           />
         )}

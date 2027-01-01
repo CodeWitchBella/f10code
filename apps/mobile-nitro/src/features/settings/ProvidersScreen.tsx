@@ -1,3 +1,4 @@
+import { makeSignInKeyQueue } from "@t3tools/client-runtime/sign-in-terminal";
 import { useAtomValue } from "@effect/atom-react";
 import {
   CHATGPT_ACCOUNT_HINT,
@@ -23,6 +24,7 @@ import {
   providerSignedOutNote,
   providerSignOutNote,
   providerUsesCredentials,
+  signInMethodsNote,
   signsInOutsideApp,
 } from "@t3tools/client-runtime/provider-sign-in";
 import { newProviderEnvironments, newProviderOptions } from "@t3tools/client-runtime/new-provider";
@@ -260,6 +262,7 @@ export function ProviderAccount(props: {
     readonly id: string;
     readonly fields: Record<string, string>;
   }>({ id: "", fields: {} });
+  const [queueKey] = useState(makeSignInKeyQueue);
   // The inputs keep their own text, so a sent answer is cleared by mounting them again.
   const [answers, setAnswers] = useState(0);
   const clearFields = (sent: boolean) => {
@@ -305,6 +308,9 @@ export function ProviderAccount(props: {
     setError(null);
     const result = await command();
     setPending(false);
+    return succeeded(result);
+  };
+  const succeeded = (result: AtomCommandResult<unknown, unknown>) => {
     if (result._tag === "Success") return true;
     if (!isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
@@ -316,10 +322,12 @@ export function ProviderAccount(props: {
     }
     return false;
   };
-  const send = (response: ProviderAuthResponse) => {
+  /** As `run`, without closing the rows meanwhile, so that quick presses of a key all count. */
+  const runKey: typeof run = async (command) => succeeded(await command());
+  const send = (response: ProviderAuthResponse, runCommand = run) => {
     const flowId = state?.flowId;
     if (!flowId || !interaction) return Promise.resolve(false);
-    return run(() =>
+    return runCommand(() =>
       runAtomCommand(appAtomRegistry, serverEnvironment.respondProviderAuth, {
         environmentId,
         input: { instanceId, flowId, interactionId: interaction.id, response },
@@ -377,6 +385,7 @@ export function ProviderAccount(props: {
           ? install.status
           : providerAccountStatus(provider, state, { discovering }, m);
   const methods = signInChoices(state?.methods ?? []);
+  const methodsNote = canSignIn ? signInMethodsNote(methods) : null;
   const footer =
     showCallback && !callbackIsCode
       ? m(msg("After signing in, paste the address of the page your browser ends on."))
@@ -386,7 +395,9 @@ export function ProviderAccount(props: {
           ? m(CHATGPT_SIGN_OUT_HINT)
           : canSignIn && savedChatGptAccounts(methods).length > 0
             ? m(CHATGPT_ACCOUNT_HINT)
-            : signInKey?.footer;
+            : methodsNote !== null
+              ? m(methodsNote)
+              : signInKey?.footer;
   const { name, program } = providerNames(provider);
   const email = signedIn && !active ? provider.auth.email?.trim() : undefined;
   const removeMethod = async (method: ProviderAuthMethod) => {
@@ -457,7 +468,13 @@ export function ProviderAccount(props: {
   };
   const removableMethods = canRemoveMethod ? methods.filter(({ canRemove }) => canRemove) : [];
   const methodItems = (group: string): EllipsisMenuItem[] =>
-    methods.map(({ id, name: title }) => ({ id: `method:${id}`, title, group, disabled }));
+    methods.map(({ id, name: title, description: subtitle }) => ({
+      id: `method:${id}`,
+      title,
+      ...(subtitle ? { subtitle } : {}),
+      group,
+      disabled,
+    }));
   const removeItems: EllipsisMenuItem[] = removableMethods.map(({ id, name: title }) => ({
     id: `remove:${id}`,
     title,
@@ -686,7 +703,7 @@ export function ProviderAccount(props: {
             ...signInTerminalRows(m, {
               output: interaction.output,
               disabled,
-              onKey: (data) => void send({ type: "terminal", data }),
+              onKey: (data) => queueKey(() => send({ type: "terminal", data }, runKey)),
               onOpen: (page) => void openPage(page),
             }),
             <FieldRow

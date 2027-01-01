@@ -32,7 +32,7 @@ import {
   isProviderUpdateActive,
 } from "@t3tools/client-runtime/provider-update";
 import { providerPageStatus } from "@t3tools/client-runtime/provider-page-text";
-import { describeInVm, takesVariables } from "@t3tools/client-runtime/vm-providers";
+import { describeInVm, ignoredSettingsNote } from "@t3tools/client-runtime/vm-providers";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { groupIconColorLabels } from "@t3tools/client-runtime/thread-group-editor";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -349,8 +349,10 @@ function ProviderDetail(props: {
     provider && enablement.enabled && !isProviderUpdateActive(provider)
       ? getProviderRestartNotice(provider)
       : null;
+  const ignoredSettings = ignoredSettingsNote(instance);
   const footer = [
     restartNotice,
+    ignoredSettings === null ? undefined : m(ignoredSettings),
     readOnly
       ? gt`This session can view ${{ environment: environment.label }}'s providers but can't change their settings.`
       : undefined,
@@ -511,13 +513,11 @@ function ProviderDetail(props: {
           description={description}
           providers={providers}
         />
-        {takesVariables(row.driver) ? (
-          <ProviderEnvironmentSection
-            description={description}
-            disabled={disabled}
-            onOpenVariable={(variable) => setSheet({ kind: "variable", name: variable })}
-          />
-        ) : null}
+        <ProviderEnvironmentSection
+          description={description}
+          disabled={disabled}
+          onOpenVariable={(variable) => setSheet({ kind: "variable", name: variable })}
+        />
         <View onLayout={({ nativeEvent }) => placeSection("accentColor", nativeEvent.layout.y)}>
           <SettingsSection
             title={gt`Appearance`}

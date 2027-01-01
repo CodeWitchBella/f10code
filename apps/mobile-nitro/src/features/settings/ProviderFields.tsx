@@ -20,6 +20,7 @@ import {
   readProviderConfigBoolean,
   readSelectValue,
 } from "@t3tools/client-runtime/provider-settings-form";
+import { takesVariables } from "@t3tools/client-runtime/vm-providers";
 import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
 import { isSecretReference } from "@t3tools/contracts/settingsSecretValue";
 import { msg } from "gt-i18n";
@@ -206,12 +207,17 @@ export function ProviderEnvironmentSection(props: {
   const m = useMessages();
   const { environment, locks } = props.description;
   const disabled = props.disabled || locks?.wholeEnvironment === true;
+  const used = takesVariables(props.description.instance.driver);
   return (
     <GroupedSection
       title={m(msg("Environment variables"))}
       separated
       {...footerOf(
-        m(msg("Set each time this provider starts, for example an API key or a base URL.")),
+        m(
+          used
+            ? msg("Set each time this provider starts, for example an API key or a base URL.")
+            : msg("Saved, but not used in a VM. Remove those you no longer need."),
+        ),
         locks !== undefined &&
           (locks.wholeEnvironment ||
             environment.some((variable) => locks.environmentNames.has(variable.name)))
@@ -235,12 +241,14 @@ export function ProviderEnvironmentSection(props: {
           onPress={() => props.onOpenVariable(variable.name)}
         />
       ))}
-      <ActionRow
-        icon="plus"
-        title={m(msg("Add variable"))}
-        disabled={disabled}
-        onPress={() => props.onOpenVariable(null)}
-      />
+      {used ? (
+        <ActionRow
+          icon="plus"
+          title={m(msg("Add variable"))}
+          disabled={disabled}
+          onPress={() => props.onOpenVariable(null)}
+        />
+      ) : null}
     </GroupedSection>
   );
 }

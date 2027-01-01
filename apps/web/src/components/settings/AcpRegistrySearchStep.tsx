@@ -183,24 +183,29 @@ export function AcpRegistrySearchStep({
             <T>Agents from the ACP Registry. Of these, only OpenCode runs in VMs so far.</T>
           </p>
         </div>
-        {offersManualAgents ? (
-          <Menu>
-            <MenuTrigger
-              render={<Button size="sm" variant="outline" disabled={preparingId !== null} />}
-            >
-              <T>Set up manually</T>
-              <ChevronDownIcon aria-hidden />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuItem onClick={onLocalConfiguration}>
-                <T>Run a local command</T>
-              </MenuItem>
-              <MenuItem onClick={onManualConfiguration}>
-                <T>Enter a registry ID</T>
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
-        ) : null}
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                size="sm"
+                variant="outline"
+                hidden={!offersManualAgents}
+                disabled={preparingId !== null}
+              />
+            }
+          >
+            <T>Set up manually</T>
+            <ChevronDownIcon aria-hidden />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={onLocalConfiguration}>
+              <T>Run a local command</T>
+            </MenuItem>
+            <MenuItem onClick={onManualConfiguration}>
+              <T>Enter a registry ID</T>
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
       </div>
 
       <form onSubmit={handleSearch}>

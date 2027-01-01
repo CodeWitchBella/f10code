@@ -534,7 +534,7 @@ function AgentChoices(props: {
                 ? gt`None of these environments is connected. What you entered is kept.`
                 : pending
                   ? gt`Searching the registry...`
-                  : gt`No compatible agents found`
+                  : `${gt`No compatible agents found`}. ${gt`Only OpenCode runs in VMs so far.`}`
             }
           />
         )}
