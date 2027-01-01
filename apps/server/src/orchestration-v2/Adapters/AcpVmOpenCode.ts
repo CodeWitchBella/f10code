@@ -1,7 +1,7 @@
 /**
- * How OpenCode runs in a login VM: with none of its own tools, only T3 Code's. The config is on the
- * read-only drive, at the place that OpenCode reads as managed by an administrator, whose settings
- * and policies win over all others, an account's included.
+ * How OpenCode runs in a login VM: with T3 Code's tools, and of its own only those that can't touch
+ * the VM. The config is on the read-only drive, at the place that OpenCode reads as managed by an
+ * administrator, whose settings and policies win over all others, an account's included.
  */
 import { makeOpenCodeDrives, OPENCODE_VERSION } from "@t3tools/vm-firecracker/opencode";
 import * as DateTime from "effect/DateTime";
@@ -17,8 +17,14 @@ const rule = (effect: "allow" | "deny", action: string, resource = "*") => ({
   resource,
   effect,
 });
+/** Its own tools, by their exact names: `question` only asks the user what the model wrote. */
+const OWN_TOOLS: ReadonlyArray<string> = ["question"];
 // OpenCode names a server's tools `<server>_<tool>`. The last rule that fits decides.
-const TOOLS = [`${WORK_SERVER}_*`, `${T3_SERVER}_*`, `${USER_SERVER}*`];
+const TOOLS = [`${WORK_SERVER}_*`, `${T3_SERVER}_*`, `${USER_SERVER}*`, ...OWN_TOOLS];
+/** Without the tools that it has with these rules, for runs that are no thread's. */
+const WITHOUT_TOOLS = JSON.stringify({
+  plugins: OWN_TOOLS.map((tool) => `-opencode.tool.${tool}`),
+});
 const permissions = [rule("deny", "*"), ...TOOLS.map((tool) => rule("allow", tool))];
 /** A plan changes no files with these, as with OpenCode's own. A command still can. */
 const CHANGES_FILES = ["write", "edit"].map((tool) => `${WORK_SERVER}_${tool}`);
@@ -48,7 +54,8 @@ const CONFIG = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))({
   ),
   policies: [
     rule("deny", "tool.use"),
-    ...TOOLS.map((tool) => rule("allow", "tool.use", tool)),
+    // What it matches is the tool's name, a colon and what the call is about.
+    ...TOOLS.map((tool) => rule("allow", "tool.use", tool.endsWith("*") ? tool : `${tool}:*`)),
     rule("deny", "mcp.use"),
     ...[WORK_SERVER, T3_SERVER, `${USER_SERVER}*`].map((name) => rule("allow", "mcp.use", name)),
     ...["plugin.use", "skill.use", "websearch.use", "experimental.server.pair"].map((action) =>
@@ -73,6 +80,7 @@ mount --rbind /etc /tmp/.etc
 mount -t tmpfs etc /etc
 ln -s /tmp/.etc/* /etc/
 ln -s /opt/claude /etc/opencode
+echo '${WITHOUT_TOOLS}' > /etc/opencode-without-tools.json
 mount -o remount,ro /etc
 [ -r /etc/opencode/opencode.json ]
 ${DATABASE_FIRST}
@@ -108,6 +116,8 @@ const TOOL_NAME = new RegExp(
   "u",
 );
 const toolOf: VmLoginRecipe["toolOf"] = ({ name }) => {
+  if (typeof name === "string" && OWN_TOOLS.includes(name))
+    return { server: "opencode", tool: name };
   const [, server, tool] = TOOL_NAME.exec(typeof name === "string" ? name : "") ?? [];
   return server === undefined || tool === undefined ? undefined : { server, tool };
 };
@@ -172,6 +182,7 @@ export const openCodeRecipe = {
   agent: "opencode",
   command: COMMAND,
   env: ENV,
+  ownEnv: { OPENCODE_CONFIG: "/etc/opencode-without-tools.json" },
   toolOf,
   neverRan: (answer) => NO_SUCH_TOOL.test(answer),
   commands: new Set(["compact"]),

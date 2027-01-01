@@ -701,6 +701,8 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
         "goes on",
       );
       assert.equal(yield* outcome("work_shell", running), "goes on");
+      assert.equal(yield* outcome("question", running), "goes on");
+      assert.equal(yield* outcome("question_shell", running), alarm);
       // The user pressed Stop, or the arguments were cut off, before it could start.
       assert.equal(
         yield* outcome("shell", { status: "failed", text: "Tool execution interrupted" }),

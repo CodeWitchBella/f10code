@@ -786,7 +786,10 @@ const makeOwnRuns = Effect.fnUntraced(function* (
   const command = [settings.commandPath, ...settings.commandArgs];
   const spawnFor = Effect.fnUntraced(function* (owner: ThreadId) {
     const handle = yield* runtime.loginVm(instanceId);
-    const { home, login: known } = loginHome(handle, OWN_FOLDER, command, recipe);
+    const { home, login: known } = loginHome(handle, OWN_FOLDER, command, {
+      ...recipe,
+      env: { ...recipe.env, ...recipe.ownEnv },
+    });
     const login = {
       ...known,
       stopCalls: Effect.void,

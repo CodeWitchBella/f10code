@@ -23,6 +23,8 @@ export interface VmLoginRecipe {
   /** What starts it, instead of the instance's command. */
   readonly command?: ReadonlyArray<string>;
   readonly env?: Readonly<Record<string, string>>;
+  /** Added for T3 Code's own runs, such as for a title, so that the agent has no tool at all in them. */
+  readonly ownEnv?: Readonly<Record<string, string>>;
   /**
    * The MCP server and tool that an ACP tool call is for. Undefined ends the agent, since its own
    * tools should all be off.
