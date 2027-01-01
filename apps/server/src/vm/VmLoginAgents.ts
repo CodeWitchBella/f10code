@@ -11,13 +11,31 @@ import type { VmLoginNetwork, VmUserMcpHandler } from "@t3tools/vm-firecracker/p
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+export class VmLoginAgentUnavailableError extends Schema.TaggedError<VmLoginAgentUnavailableError>()(
+  "VmLoginAgentUnavailableError",
+  { program: Schema.String, version: Schema.String, step: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    const name = `${this.program} ${this.version}`;
+    switch (this.step) {
+      case "checksum":
+        return `${name} from github.com doesn't match the checksum T3 Code has for it, so T3 Code won't run it. Try again later.`;
+      case "download":
+        return `T3 Code could not download ${name}. Check that this server can reach github.com, then try again.`;
+      default:
+        return `T3 Code could not prepare ${name}. Check that the disk of the T3 Code host has space left, then try again.`;
+    }
+  }
+}
 
 /** How one version of an agent is known to run with nothing but the tools that T3 Code gives it. */
 export interface VmLoginRecipe {
   /** Which agent this is, as all ACP agents share a driver. */
   readonly agent: string;
-  /** The squashfs with the agent's program, which its VM mounts at `/opt/claude`. */
-  readonly drive: string;
+  /** The squashfs with the agent's program, which its VM mounts at `/opt/claude`. Made when it is missing. */
+  readonly drive: Effect.Effect<string, VmLoginAgentUnavailableError>;
   /** The hosts that its sign-in and models need. */
   readonly hosts: ReadonlyArray<string>;
   /** What starts it, instead of the instance's command. */
@@ -57,10 +75,27 @@ export interface VmLoginRecipe {
   readonly notice?: (update: Readonly<Record<string, unknown>>) => string | undefined;
 }
 
-/** By provider instance. An agent without one runs in its thread's VM. */
-export const VmLoginRecipes = Context.Reference<ReadonlyMap<string, VmLoginRecipe>>(
+/** Recipes by provider instance. Those in `fixed` win over what an instance's settings ask for. */
+export const makeVmLoginRecipes = (fixed: ReadonlyMap<string, VmLoginRecipe> = new Map()) => {
+  const ofSettings = new Map<string, VmLoginRecipe>();
+  return {
+    get: (instanceId: string) => fixed.get(instanceId) ?? ofSettings.get(instanceId),
+    /** For as long as the scope. An instance whose settings changed can be made before the old one ends. */
+    provide: (instanceId: string, recipe: VmLoginRecipe) =>
+      Effect.acquireRelease(
+        Effect.sync(() => ofSettings.set(instanceId, recipe)),
+        () =>
+          Effect.sync(() => {
+            if (ofSettings.get(instanceId) === recipe) ofSettings.delete(instanceId);
+          }),
+      ),
+  };
+};
+
+/** The ACP driver fills it from the settings of its instances, and all else asks it at each use. */
+export const VmLoginRecipes = Context.Reference<ReturnType<typeof makeVmLoginRecipes>>(
   "t3/vm/VmLoginRecipes",
-  { defaultValue: () => new Map() },
+  { defaultValue: () => makeVmLoginRecipes() },
 );
 
 interface LoginProcess {

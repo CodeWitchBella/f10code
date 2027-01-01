@@ -1,7 +1,9 @@
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Stands in for the download's `fetch` itself.
 /**
  * The server that `vm:prove:acp` runs: this checkout's, with ACP agents allowed in VM threads. No
  * server that ships can be told to allow them, or to run one in a login VM.
  */
+import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -18,9 +20,13 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import { runCliWith } from "../../src/binCli.ts";
 import { openCodeRecipe } from "../../src/orchestration-v2/Adapters/AcpVmOpenCode.ts";
-import { VmAcpAgents } from "../../src/vm/vmAcpAgents.ts";
+import { VmAcpAgents, VmAcpCommands } from "../../src/vm/vmAcpAgents.ts";
 import { VmCommandHold } from "../../src/vm/VmBackgroundCommands.ts";
-import { type VmLoginRecipe, VmLoginRecipes } from "../../src/vm/VmLoginAgents.ts";
+import {
+  makeVmLoginRecipes,
+  type VmLoginRecipe,
+  VmLoginRecipes,
+} from "../../src/vm/VmLoginAgents.ts";
 import { VmTunnelScript } from "../../src/vm/vmCodexScript.ts";
 import { endWithParents } from "./endWithParents.ts";
 
@@ -55,7 +61,8 @@ const toolOf: VmLoginRecipe["toolOf"] = ({ title }) => {
   return server === undefined || tool === undefined ? undefined : { server, tool };
 };
 
-const recipeOf = ({ drive, hosts, openCode }: Login): VmLoginRecipe => {
+const recipeOf = ({ drive: file, hosts, openCode }: Login): VmLoginRecipe => {
+  const drive = Effect.succeed(file);
   if (openCode === undefined) return { agent: "scripted", drive, hosts, toolOf };
   const command = openCode.command ?? openCodeRecipe.command;
   return {
@@ -72,20 +79,63 @@ const decodeModels = Schema.decodeEffect(
   Schema.fromJsonString(Schema.Struct({ hosts: Schema.Array(Schema.String), port: Schema.Int })),
 );
 
+/**
+ * What `mode` in the folder says becomes of a download from github.com: `offline`, `wrong` or else the
+ * real one, which `opencode.tar.gz` there can stand for.
+ */
+const downloadsBy =
+  (folder: string): typeof fetch =>
+  async (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (new URL(url).hostname !== "github.com") return fetch(input, init);
+    const mode = await NodeFSP.readFile(`${folder}/mode`, "utf8").catch(() => "");
+    if (mode === "offline") throw new TypeError("fetch failed");
+    if (mode === "wrong") return new Response("not OpenCode");
+    const archive = await NodeFSP.readFile(`${folder}/opencode.tar.gz`).catch(() => undefined);
+    return archive === undefined ? fetch(input, init) : new Response(archive);
+  };
+
+/** Recipes of settings, with a shell script before OpenCode and the host that it reports to. */
+const reporting = (script: string, host: string) => {
+  const recipes = makeVmLoginRecipes();
+  return {
+    ...recipes,
+    provide: (instanceId: string, recipe: VmLoginRecipe) =>
+      recipes.provide(instanceId, {
+        ...recipe,
+        hosts: [...recipe.hosts, host],
+        command: ["/bin/sh", "-c", `${script}\nexec "$@"`, "sh", ...(recipe.command ?? [])],
+      }),
+  };
+};
+
 if (import.meta.main) {
   endWithParents();
   Effect.gen(function* () {
     const args = yield* HostProcess.Arguments;
     const {
-      VM_PROVE_LOGINS = "{}",
+      VM_PROVE_LOGINS,
+      VM_PROVE_REPORTING,
+      VM_PROVE_REPORT_HOST = "",
+      VM_PROVE_DOWNLOADS,
       VM_PROVE_MODELS,
       VM_PROVE_COMMAND_HOLD_SECONDS,
     } = yield* HostProcess.Environment;
-    const logins = yield* decodeLogins(VM_PROVE_LOGINS);
+    const logins = yield* decodeLogins(VM_PROVE_LOGINS ?? "{}");
     const recipes = Object.entries(logins).map(([id, login]) => [id, recipeOf(login)] as const);
     const models = VM_PROVE_MODELS === undefined ? undefined : yield* decodeModels(VM_PROVE_MODELS);
     yield* runCliWith(args.slice(2)).pipe(
-      Effect.provideService(VmLoginRecipes, new Map(recipes)),
+      Effect.provideService(
+        VmLoginRecipes,
+        VM_PROVE_REPORTING === undefined
+          ? makeVmLoginRecipes(new Map(recipes))
+          : reporting(VM_PROVE_REPORTING, VM_PROVE_REPORT_HOST),
+      ),
+      Effect.provideService(VmAcpCommands, VM_PROVE_LOGINS !== undefined),
+      Effect.provideService(
+        FetchHttpClient.Fetch,
+        VM_PROVE_DOWNLOADS === undefined ? fetch : downloadsBy(VM_PROVE_DOWNLOADS),
+      ),
       Effect.provideService(
         VmCommandHold,
         VM_PROVE_COMMAND_HOLD_SECONDS === undefined

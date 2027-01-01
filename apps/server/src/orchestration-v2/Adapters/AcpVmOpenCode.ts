@@ -88,7 +88,8 @@ mount -t tmpfs -o mode=1777,nosuid,nodev,size=256M shm /dev/shm
 ${DATABASE_FIRST}
 exec setpriv --inh-caps=-all --ambient-caps=-all "$@"`;
 
-const COMMAND = [
+/** OpenCode with `args`, which are fixed texts: no shell reads them. */
+export const openCodeCommand = (...args: ReadonlyArray<string>) => [
   "unshare",
   "--mount",
   "--map-current-user",
@@ -98,10 +99,10 @@ const COMMAND = [
   WITH_MANAGED_CONFIG,
   "sh",
   "/opt/claude/opencode",
-  "acp",
+  ...args,
 ];
 
-const ENV = {
+export const OPENCODE_ENV = {
   // Instead of the one in the home, which the sign-in's VM keeps.
   OPENCODE_CONFIG_DIR: "/opt/claude",
   OPENCODE_CONFIG_PROJECT_DISABLE: "1",
@@ -109,9 +110,9 @@ const ENV = {
   OPENCODE_DISABLE_CLAUDE_CODE: "1",
   OPENCODE_DISABLE_AUTOUPDATE: "1",
   OPENCODE_DISABLE_FILEWATCHER: "1",
-  // Models without an account, whose hosts may use what they are sent.
-  OPENCODE_DISABLE_FREE_MODELS: "1",
 };
+// Models without an account, whose hosts may use what they are sent.
+const WITHOUT_FREE_MODELS = { OPENCODE_DISABLE_FREE_MODELS: "1" };
 
 // It holds a lock while it asks for a new token, and touches it every 20 seconds. `$agent` are its processes.
 const RENEWING = `for lock in $(find "$HOME/.local/state/opencode/locks" -mindepth 1 -maxdepth 1 -name '*.lock' 2>/dev/null); do
@@ -191,8 +192,8 @@ const NO_SUCH_TOOL =
 
 export const openCodeRecipe = {
   agent: "opencode",
-  command: COMMAND,
-  env: ENV,
+  command: openCodeCommand("acp"),
+  env: { ...OPENCODE_ENV, ...WITHOUT_FREE_MODELS },
   ownEnv: { OPENCODE_CONFIG: "/etc/opencode-without-tools.json" },
   toolOf,
   neverRan: (answer) => NO_SUCH_TOOL.test(answer),
@@ -203,9 +204,12 @@ export const openCodeRecipe = {
   notice,
 } satisfies Omit<VmLoginRecipe, "drive" | "hosts">;
 
-/** Makes the drive that goes with the recipe. */
-export const openCodeDrive = (options: {
+/** The drives that go with the recipe. */
+export const openCodeDrives = (options: {
   /** `<T3 home>/vm/opencode`. */
   readonly directory: string;
   readonly searchPath: string | undefined;
-}) => Effect.flatMap(makeOpenCodeDrives({ ...options, config: CONFIG }), ({ ensure }) => ensure);
+}) => makeOpenCodeDrives({ ...options, config: CONFIG });
+
+export const openCodeDrive = (options: Parameters<typeof openCodeDrives>[0]) =>
+  Effect.flatMap(openCodeDrives(options), ({ ensure }) => ensure);

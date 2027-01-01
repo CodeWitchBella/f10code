@@ -163,3 +163,13 @@ The code behind each entry is still there; **Where** names the condition that hi
 - **Why:** the prompt holds text that a VM's agent wrote, and the host's Codex can read every file of the user.
 - **To bring it back:** run it in a VM.
 - **Where:** `CODEX_NO_TOOLS_ARGS` in `apps/server/src/textGeneration/CodexTextGeneration.ts`.
+
+## ACP agents other than OpenCode
+
+- **What:** the ACP Registry's search offers only OpenCode, in the version F10 Code has a checksum for. Another agent of the registry, or
+  a command of the user's own, can't be used and says so in its status.
+- **Why:** each agent needs its sign-in kept from the thread's code and its own tools turned off, which takes a recipe for
+  that agent. T3 Code runs the registry's packages on the host.
+- **To bring one back:** a recipe for its login VM and a proof of it, see "Login VMs" in `docs/internals/18_vm-threads.md`.
+- **Where:** the catalog in `apps/server/src/orchestration-v2/Adapters/AcpVmRegistry.ts`. ACP agents as a whole are still
+  off: `VmAcpAgents` in `apps/server/src/vm/vmAcpAgents.ts`.

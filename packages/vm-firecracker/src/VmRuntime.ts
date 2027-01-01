@@ -209,8 +209,9 @@ export interface VmHandle {
   readonly exec: (
     input: VmCommand & { readonly stdin?: Uint8Array | string },
   ) => Effect.Effect<VmExecResult, VmError>;
-  /** A login shell on a guest PTY; killing the returned process ends it. */
+  /** A login shell on a guest PTY, or `command` in its place; killing the returned process ends it. */
   readonly openPty: (input: {
+    readonly command?: ReadonlyArray<string>;
     readonly cols: number;
     readonly rows: number;
     readonly env?: Readonly<Record<string, string>>;
@@ -527,6 +528,8 @@ export class VmRuntime extends Context.Reference<{
    * once the instance is removed.
    */
   readonly loginVm: (instanceId: string) => Effect.Effect<VmHandle, VmError>;
+  /** Whether the instance's login VM has a disk, which has the sign-in on it. Starts nothing. */
+  readonly hasLoginVm: (instanceId: string) => Effect.Effect<boolean>;
   /**
    * Runs `save`, which removes the instance, then deletes its login VM with the sign-in. A caller that
    * leaves ends neither. What a failure or the server's end leaves goes at the next start, or before
@@ -576,6 +579,7 @@ export class VmRuntime extends Context.Reference<{
     availability: Effect.succeed({ available: false, reason: "unsupported-platform" }),
     ensure: () => Effect.fail(notProvided),
     loginVm: () => Effect.fail(notProvided),
+    hasLoginVm: () => Effect.succeed(false),
     deleteLoginVm: (_instanceId, save) => save,
     peek: () => Effect.undefined,
     stop: () => Effect.void,

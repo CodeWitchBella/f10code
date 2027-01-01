@@ -128,6 +128,8 @@ export interface ProviderInstance {
     threadId: ThreadId,
     sessionIds: ReadonlyArray<string>,
   ) => Effect.Effect<void, AcpRegistryOperationError>;
+  /** Ends its agents because it is removed, which their turns then say. */
+  readonly vmEndAgents?: Effect.Effect<void>;
   /** Its text generation can investigate a checkout read-only, which review guides need. */
   readonly investigatesCheckout?: boolean;
   readonly auth?: ProviderAuthController;

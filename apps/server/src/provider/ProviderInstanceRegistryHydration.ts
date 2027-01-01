@@ -28,6 +28,7 @@ import * as SecretResolver from "../secrets/SecretResolver.ts";
 import { BUILT_IN_DRIVERS, type BuiltInDriversEnv } from "./builtInDrivers.ts";
 import { HostThreads } from "../hostThreads.ts";
 import { withAcpVm } from "../orchestration-v2/Adapters/AcpVm.ts";
+import * as AcpVmRegistry from "../orchestration-v2/Adapters/AcpVmRegistry.ts";
 import { withCodexVm } from "../orchestration-v2/Adapters/CodexVm.ts";
 import { VmAcpAgents } from "../vm/vmAcpAgents.ts";
 import { withOwnRecords } from "../vm/VmOwnRecords.ts";
@@ -248,10 +249,11 @@ export const layer: Layer.Layer<
       serverSettings.managedPolicy,
       yield* HostProcess.Environment,
     );
-    const vmDrivers: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv | SqlClient.SqlClient>> =
-      hostThreads
-        ? BUILT_IN_DRIVERS
-        : BUILT_IN_DRIVERS.map(withAcpVm).map(withOwnRecords).map(withCodexVm);
+    const vmDrivers: ReadonlyArray<
+      AnyProviderDriver<BuiltInDriversEnv | AcpVmRegistry.AcpVmOpenCodeDrive | SqlClient.SqlClient>
+    > = hostThreads
+      ? BUILT_IN_DRIVERS
+      : BUILT_IN_DRIVERS.map(withAcpVm).map(withOwnRecords).map(withCodexVm);
     // Instances of drivers the policy or the VM-only rule leaves out stay listed, as unavailable, so their
     // threads explain why instead of losing their provider.
     const layerMutable = ProviderInstanceRegistry.layer({
@@ -264,7 +266,7 @@ export const layer: Layer.Layer<
         ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),
     }).pipe(
       Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),
-      Layer.provide(AcpRegistrySupport.layerFromHost),
+      Layer.provide(AcpVmRegistry.layer),
       Layer.provide(providerHostLayer),
       Layer.provide(Layer.succeed(HostProcess.Environment, hostEnvironment)),
       Layer.provide(SecretResolver.layer),

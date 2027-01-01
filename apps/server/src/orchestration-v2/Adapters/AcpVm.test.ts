@@ -13,7 +13,6 @@ import {
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { VmId } from "@t3tools/contracts/vm";
 import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
-import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import { AcpRegistryDriver } from "@t3tools/provider-acp-registry/server/driver";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { ProviderEventLoggers } from "@t3tools/provider-core/server/ProviderEventLoggers";
@@ -39,7 +38,9 @@ import * as ServerConfig from "../../config.ts";
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
 import * as VmThreadWorkspace from "../../vm/VmThreadWorkspace.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
+import { VmAcpCommands } from "../../vm/vmAcpAgents.ts";
 import { withAcpVm } from "./AcpVm.ts";
+import * as AcpVmRegistry from "./AcpVmRegistry.ts";
 import { makeLoginToolCalls } from "./AcpVmLoginTools.ts";
 import { openCodeRecipe } from "./AcpVmOpenCode.ts";
 import { makeAcpVmWire } from "./AcpVmWire.ts";
@@ -115,7 +116,7 @@ const layerHost = Layer.effect(
 
 const layerTest = Layer.mergeAll(
   AcpRegistryRuntimeCoordinator.layer,
-  AcpRegistrySupport.layerFromHost.pipe(Layer.provide(FetchHttpClient.layer)),
+  AcpVmRegistry.layer.pipe(Layer.provide(FetchHttpClient.layer)),
   Layer.succeed(ProviderEventLoggers, { native: undefined, canonical: undefined }),
   McpProviderSessions.layer,
   VmThreadWorkspace.layer,
@@ -127,14 +128,16 @@ const layerTest = Layer.mergeAll(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
-const createInstance = withAcpVm(AcpRegistryDriver).create({
-  instanceId,
-  displayName: undefined,
-  accentColor: undefined,
-  enabled: true,
-  environment: [{ name: "AGENT_KEY", value: "host-secret", sensitive: true }],
-  config: settings,
-});
+const createInstance = withAcpVm(AcpRegistryDriver)
+  .create({
+    instanceId,
+    displayName: undefined,
+    accentColor: undefined,
+    enabled: true,
+    environment: [{ name: "AGENT_KEY", value: "host-secret", sensitive: true }],
+    config: settings,
+  })
+  .pipe(Effect.provideService(VmAcpCommands, true));
 
 const createThread = Effect.fnUntraced(function* (threadId: ThreadId) {
   const now = yield* DateTime.now;
@@ -354,6 +357,7 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
         "orchestrationAdapter",
         "snapshot",
         "textGeneration",
+        "vmEndAgents",
       ]);
 
       assert.deepEqual(hostSpawns, []);

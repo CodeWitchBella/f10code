@@ -46,6 +46,16 @@ export const AcpRegistrySettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed([])),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
+    freeModels: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(false)),
+      Schema.annotateKey({
+        title: "Free models",
+        description:
+          "Offers OpenCode's models that need no account. Whoever hosts them may use what you send, and they often refuse when they are busy.",
+        // Only OpenCode has them, and the form can't ask which agent this is.
+        providerSettingsForm: { hidden: true },
+      }),
+    ),
     authMethodId: TrimmedString.pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({

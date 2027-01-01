@@ -38,5 +38,14 @@ export const makeOpenCodeDrives = (options: {
     program: "OpenCode",
     contents: { archiveWithout: [] },
     files: { "opencode.json": config },
-  }).pipe(Effect.map((drives) => ({ version: agent.version, ensure: drives.ensure(agent) })));
+  }).pipe(
+    Effect.map((drives) => ({
+      version: agent.version,
+      /** The drive, when it was made before. */
+      find: drives.find(agent.version),
+      ensure: drives.ensure(agent),
+      /** Removes those of earlier servers' pins. */
+      sweep: drives.sweep(new Set([agent.version])),
+    })),
+  );
 };

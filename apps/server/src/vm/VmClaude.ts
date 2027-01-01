@@ -45,7 +45,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
 import { AGENT_SDK_VERSION, SDK_CLAUDE } from "./guestClaude.ts";
-import { VmLoginRecipes } from "./VmLoginAgents.ts";
+import { type VmLoginAgentUnavailableError, VmLoginRecipes } from "./VmLoginAgents.ts";
 import { vmMembers } from "./VmMembers.ts";
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
@@ -142,6 +142,7 @@ export class VmClaude extends Context.Service<
       | VmClaudeUntrustedError
       | VmCodexUnavailableError
       | VmAgentUnknownError
+      | VmLoginAgentUnavailableError
     >;
     /** The user config drive a VM boots with, if any; waits until `bind`. */
     readonly userConfigFor: (vmId: VmId) => Effect.Effect<string | undefined>;
@@ -259,7 +260,12 @@ export const make = Effect.gen(function* () {
   return VmClaude.of({
     driveFor: Effect.fn("VmClaude.driveFor")(function* (vmId: VmId) {
       const loginOf = loginVmInstance(vmId);
-      if (loginOf !== undefined) return loginRecipes.get(loginOf)?.drive;
+      if (loginOf !== undefined) {
+        const recipe = loginRecipes.get(loginOf);
+        // One whose instance is being made again has none for a moment.
+        if (recipe === undefined) return yield* new VmAgentUnknownError({ vmId });
+        return yield* recipe.drive;
+      }
       const providers = yield* Deferred.await(bound);
       const driver = yield* providers.driverFor(vmId);
       if (driver === null) return yield* new VmAgentUnknownError({ vmId });

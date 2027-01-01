@@ -50,6 +50,7 @@ export type FakeVmCall =
   | {
       readonly type: "openPty";
       readonly vmId: VmId;
+      readonly command?: ReadonlyArray<string>;
       readonly cols: number;
       readonly rows: number;
       readonly env?: Readonly<Record<string, string>>;
@@ -372,6 +373,7 @@ export const layer = (
           record({ type: "stop", vmId }).pipe(
             Effect.andThen(states.has(vmId) ? setState(vmId, "stopped") : Effect.void),
           ),
+        hasLoginVm: (instanceId: string) => Effect.sync(() => states.has(loginVmId(instanceId))),
         deleteLoginVm: <A, E>(instanceId: string, save: Effect.Effect<A, E>) =>
           Effect.tap(save, deleteVm(loginVmId(instanceId), { forget: true })),
         delete: deleteVm,

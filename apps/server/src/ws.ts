@@ -387,6 +387,7 @@ import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
+import { VmAcpAgents } from "./vm/vmAcpAgents.ts";
 import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
 import * as VmWorkspaceFiles from "./vm/VmWorkspaceFiles.ts";
 import * as VmFileRpcs from "./vm/VmFileRpcs.ts";
@@ -2567,10 +2568,18 @@ export const layerServerConfigWsRpc = (options: {
               providerInstanceMutation === undefined
                 ? serverSettings.updateSettings(nextPatch)
                 : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+            // Part of the removal, which goes on without the client that asked for it.
+            const endAgents =
+              providerInstanceMutation === undefined
+                ? Effect.void
+                : providerInstances
+                    .getInstance(providerInstanceMutation.instanceId)
+                    .pipe(Effect.flatMap((removed) => removed?.vmEndAgents ?? Effect.void));
+            const endAndSave = Effect.andThen(endAgents, save);
             // Only here: an instance can also be missing because its saved settings are invalid.
             const settings = yield* providerInstanceMutation?.operation !== "remove"
               ? save
-              : vmRuntime.deleteLoginVm(providerInstanceMutation.instanceId, save).pipe(
+              : vmRuntime.deleteLoginVm(providerInstanceMutation.instanceId, endAndSave).pipe(
                   Effect.catchTags({
                     VmLoginDeleteError: (cause) =>
                       new ServerSettingsError({
@@ -3645,6 +3654,7 @@ const layerWsRpc = (
         const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
         const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
         const hostThreads = yield* HostThreads;
+        const vmAcpAgents = yield* VmAcpAgents;
         const acpRegistryCatalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
         const acpRegistryRuntimeCoordinator =
           yield* AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator;
@@ -4294,12 +4304,13 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "acp_registry.agent_id": input.agentId }).pipe(
               Effect.andThen(
                 Effect.suspend(() => {
-                  const blocked = hostThreads
-                    ? ManagedProviders.disallowedDriverReason(
-                        serverSettings.managedPolicy,
-                        ProviderDriverKind.make("acpRegistry"),
-                      )
-                    : HOST_INSTALLS_REFUSED;
+                  const blocked =
+                    hostThreads || vmAcpAgents
+                      ? ManagedProviders.disallowedDriverReason(
+                          serverSettings.managedPolicy,
+                          ProviderDriverKind.make("acpRegistry"),
+                        )
+                      : HOST_INSTALLS_REFUSED;
                   return blocked === undefined
                     ? acpRegistryCatalog
                         .prepare(input)
@@ -4363,9 +4374,12 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "provider.instance_id": input.instanceId }).pipe(
               Effect.andThen(
                 Effect.gen(function* () {
-                  const { instance, manager } = yield* acpRegistrySessions.sessionManager(
-                    input.instanceId,
-                  );
+                  // One in a login VM signs out through `auth`, and its sessions aren't for the user to manage.
+                  const own = yield* providerInstances.getInstance(input.instanceId);
+                  const { instance, manager } =
+                    own?.auth !== undefined && own.acpSessionManagement === undefined
+                      ? { instance: own, manager: undefined }
+                      : yield* acpRegistrySessions.sessionManager(input.instanceId);
                   const snapshot = yield* instance.snapshot.getSnapshot;
                   if (snapshot.auth.canLogout !== true) {
                     return yield* new AcpRegistryOperationError({
@@ -4395,7 +4409,7 @@ const layerWsRpc = (
                           }),
                       ),
                     );
-                    yield* manager.logout(config.cwd);
+                    yield* manager?.logout(config.cwd) ?? Effect.void;
                   }
                   yield* providerRegistry.refreshInstance(input.instanceId);
                   return { loggedOut: true } as const;

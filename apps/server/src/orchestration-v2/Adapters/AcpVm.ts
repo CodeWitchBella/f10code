@@ -13,6 +13,7 @@ import type { AcpAdapterRuntimeInput } from "@t3tools/provider-acp/server/adapte
 import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
 import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
+import { buildCheckedAcpRegistrySnapshot } from "@t3tools/provider-acp-registry/server/driver";
 import type { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
 import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -33,6 +34,7 @@ import {
   VmRuntime,
   vmGuestProxyEnv,
 } from "@t3tools/vm-firecracker/runtime";
+import { OPENCODE_VERSION } from "@t3tools/vm-firecracker/opencode";
 import * as EffectAcpErrors from "effect-acp/errors";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -60,6 +62,7 @@ import { makeVmAgentProcess, vmAgentHandle } from "../../vm/VmAgentProcess.ts";
 import { makeStageVmAttachments } from "../../vm/VmAttachments.ts";
 import type { VmBackgroundCommands, VmCommandWakes } from "../../vm/VmBackgroundCommands.ts";
 import { type VmLoginRecipe, VmLoginProcesses, VmLoginRecipes } from "../../vm/VmLoginAgents.ts";
+import { VmAcpCommands } from "../../vm/vmAcpAgents.ts";
 import {
   type VmThreadPlace,
   vmThreadPlace,
@@ -69,7 +72,7 @@ import { makeVmWorkTools } from "../../vm/VmWorkTools.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import { isTerminalRunStatus } from "../ThreadManagementService.ts";
 import { makeAcpVmCommands, overrideRuntime } from "./AcpVmCommands.ts";
-import { makeConfigurationLimit } from "./AcpVmConfiguration.ts";
+import { makeConfigurationLimit, MODELS } from "./AcpVmConfiguration.ts";
 import {
   AcpVmForeignToolError,
   makeLoginToolCalls,
@@ -77,6 +80,15 @@ import {
   USER_SERVER,
   WORK_SERVER,
 } from "./AcpVmLoginTools.ts";
+import {
+  AcpVmOpenCodeDrive,
+  isOpenCode,
+  NO_REGISTRY_AGENT,
+  OPENCODE_ICON_URL,
+  openCodeRecipeFor,
+  openCodeSettings,
+} from "./AcpVmRegistry.ts";
+import { makeAcpVmSignIn } from "./AcpVmSignIn.ts";
 import { type GuestMcpServer, makeAcpVmWire } from "./AcpVmWire.ts";
 
 const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
@@ -92,7 +104,10 @@ export class AcpVmRefusedError extends Schema.TaggedError<AcpVmRefusedError>()(
       "ended",
       "host",
       "missingThread",
+      "noRecipe",
       "onHost",
+      "removed",
+      "signedOut",
     ]),
     cause: Schema.optionalKey(Schema.Defect()),
   },
@@ -111,11 +126,20 @@ export class AcpVmRefusedError extends Schema.TaggedError<AcpVmRefusedError>()(
         return "The agent ended with this thread's VM. Send the message again.";
       case "missingThread":
         return "The thread that the agent should run for could not be found, so no VM was started for it.";
+      case "noRecipe":
+        return "This provider can't run its agent now. Look at it in Settings → Providers, then send the message again.";
       case "onHost":
         return "T3 Code runs ACP agents only in the VM of a thread, never on this computer.";
+      case "removed":
+        return "This provider was removed from T3 Code, which ended the turn. Choose another provider to go on.";
+      case "signedOut":
+        return "This provider was signed out, which ended the turn. Sign in again in Settings → Providers, then send the message again.";
     }
   }
 }
+
+/** Why the user's own action ended an agent. */
+export type EndReason = "removed" | "signedOut";
 
 /** What an open session has in its VM, which the adapter's runtime has no word for. */
 interface AcpVmSession {
@@ -130,6 +154,8 @@ interface AcpVmSession {
     readonly noticeEnd: Effect.Effect<void>;
     /** Ends an agent whose session was opened with other MCP servers than the thread has now. */
     readonly dropOldServers: Effect.Effect<void>;
+    /** Ends an agent at once, whose turn fails with the reason. */
+    readonly endFor: (reason: EndReason) => Effect.Effect<void>;
   }>;
 }
 
@@ -142,8 +168,8 @@ const processError = (method: "read" | "spawn" | "wake", description: string, ca
     ...(cause === undefined ? {} : { cause }),
   });
 
-const crashed = () => {
-  const cause = new AcpVmRefusedError({ reason: "crashed" });
+const endedFor = (reason: EndReason | "crashed") => {
+  const cause = new AcpVmRefusedError({ reason });
   return processError("read", cause.message, cause);
 };
 
@@ -406,6 +432,7 @@ const guardedHandle = Effect.fn("AcpVm.guardedHandle")(function* (
   wire: ReturnType<typeof makeAcpVmWire>,
   awake: Effect.Success<ReturnType<typeof keepAwake>>,
   login: AgentHome["login"],
+  endReason: () => EndReason | "crashed" = () => "crashed",
 ) {
   const guest = yield* makeVmAgentProcess(process, "The agent");
   /** Answers that the client gets from here in the agent's place. */
@@ -428,7 +455,7 @@ const guardedHandle = Effect.fn("AcpVm.guardedHandle")(function* (
   const exited = Effect.mapError(guest.exitCode, brokenError);
   // Its code would have the user look for its output in the server's logs, where it isn't.
   const exitCode =
-    login === undefined ? exited : Effect.flatMap(exited, () => Effect.fail(crashed()));
+    login === undefined ? exited : Effect.flatMap(exited, () => Effect.fail(endedFor(endReason())));
   return vmAgentHandle({
     ...guest,
     // The host logs it, and this agent's can hold its sign-in.
@@ -456,7 +483,9 @@ const makeOpenInVm = Effect.fnUntraced(function* (
   const workspace = yield* VmThreadWorkspace;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
-  const recipe = (yield* VmLoginRecipes).get(instanceId);
+  const recipes = yield* VmLoginRecipes;
+  const atLogin = recipes.get(instanceId) !== undefined;
+  const runsCommand = (yield* VmAcpCommands) && hasCommand(settings);
   const command = [settings.commandPath, ...settings.commandArgs];
   return Effect.fn("AcpVm.makeRuntime")(
     function* (input: AcpAdapterRuntimeInput) {
@@ -470,9 +499,15 @@ const makeOpenInVm = Effect.fnUntraced(function* (
         return yield* new AcpVmRefusedError({ reason: "missingThread" });
       }
       const place = vmThreadPlace(thread);
+      // As the instance's settings are now, which can be others than when the thread was opened.
+      const recipe = recipes.get(instanceId);
+      const { commands } = session;
+      if (atLogin ? recipe === undefined || commands === undefined : !runsCommand) {
+        return yield* new AcpVmRefusedError({ reason: "noRecipe" });
+      }
       const handle = yield* workspace.prepare(place);
       const home: AgentHome =
-        recipe === undefined || session.commands === undefined
+        recipe === undefined || commands === undefined
           ? {
               handle,
               command,
@@ -483,7 +518,7 @@ const makeOpenInVm = Effect.fnUntraced(function* (
               startsIn: place.folder,
               cwd: place.folder,
             }
-          : yield* openLoginHome(instanceId, place, command, recipe, session.commands);
+          : yield* openLoginHome(instanceId, place, command, recipe, commands);
       const { login } = home;
       const wire = makeAcpVmWire({
         threadId: place.threadId,
@@ -538,6 +573,7 @@ const makeOpenInVm = Effect.fnUntraced(function* (
           process,
           login && endAgent(home.handle, process, login.renewing),
         );
+        let endReason: EndReason | "crashed" = "crashed";
         const noticed = Deferred.await(terminated).pipe(
           Effect.timeoutOption(NOTICE_END_TIMEOUT),
           Effect.asVoid,
@@ -553,12 +589,17 @@ const makeOpenInVm = Effect.fnUntraced(function* (
             if (!(yield* wire.hasOtherServers)) return;
             if (yield* awake.end) yield* noticed;
           }),
+          endFor: (reason: EndReason) =>
+            Effect.suspend(() => {
+              endReason = reason;
+              return Effect.ignore(process.kill("SIGKILL"));
+            }).pipe(Effect.andThen(noticed)),
         };
         yield* Effect.acquireRelease(
           Effect.sync(() => session.processes.add(running)),
           () => Effect.sync(() => session.processes.delete(running)),
         );
-        return yield* guardedHandle(process, wire, awake, login);
+        return yield* guardedHandle(process, wire, awake, login, () => endReason);
       });
       const {
         runtimePolicy: _runtimePolicy,
@@ -742,7 +783,32 @@ const makeAdapterInVm = Effect.fn("AcpVm.makeAdapter")(function* (
     );
   const context = yield* Effect.context<Effect.Services<ReturnType<typeof makeAdapter>>>();
   const adapter: Adapter = yield* makeAdapter();
-  return {
+  /** Until its turn says how it ended, which a session that closes before would put in its own words. */
+  const turnsEnded = (threadId: ThreadId) =>
+    projections.getThreadRecords(threadId, ["runs"]).pipe(
+      Effect.repeat({
+        schedule: Schedule.spaced("100 millis"),
+        until: ({ runs }) =>
+          !runs.some(({ status }) => status === "starting" || status === "running"),
+      }),
+      Effect.timeoutOption(NOTICE_END_TIMEOUT),
+      Effect.ignore,
+    );
+  const endAgents = (reason: EndReason) =>
+    Effect.suspend(
+      () =>
+        Effect.forEach(
+          [...sessions].filter(([, { processes }]) => processes.size > 0),
+          ([threadId, { processes }]) =>
+            Effect.forEach([...processes], (process) => process.endFor(reason), {
+              concurrency: "unbounded",
+              discard: true,
+            }).pipe(Effect.andThen(turnsEnded(threadId))),
+          { concurrency: "unbounded", discard: true },
+        ),
+      // In a fiber, since no limit works where nothing can be interrupted, as in a sign-out.
+    ).pipe(Effect.forkDetach, Effect.flatMap(Fiber.await), Effect.asVoid);
+  const inVms = {
     ...adapter,
     openSession: Effect.fn("AcpVm.openSession")(function* (input) {
       const { driver } = adapter;
@@ -853,6 +919,7 @@ const makeAdapterInVm = Effect.fn("AcpVm.makeAdapter")(function* (
       return background === undefined ? runs : background.listIn(runs);
     }),
   } satisfies Adapter;
+  return { adapter: inVms, endAgents };
 });
 
 const refuseText = (operation: string) => () =>
@@ -885,7 +952,7 @@ const makeOwnRuns = Effect.fnUntraced(function* (
   const { makeAcpRegistryTextGeneration } = yield* Effect.promise(
     () => import("@t3tools/provider-acp-registry/server/textGeneration"),
   );
-  const { deleteAcpRegistrySession } = yield* Effect.promise(
+  const { deleteAcpRegistrySession, probeAcpRegistryConfiguration } = yield* Effect.promise(
     () => import("@t3tools/provider-acp-registry/server/probe"),
   );
   const command = [settings.commandPath, ...settings.commandArgs];
@@ -942,13 +1009,29 @@ const makeOwnRuns = Effect.fnUntraced(function* (
         Effect.provideService(AgentScope, AgentScope.defaultValue()),
       );
   const input = { instanceId, settings, environment: {} };
+  const files = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   // What gives up on its text also gives up its wait.
   const takeTurn = Effect.acquireRelease(turns.take(1), () => turns.release(1), {
     interruptible: true,
   });
   const inOwn = inLoginVm(OWN_SESSIONS, takeTurn);
   const texts = yield* inOwn(makeAcpRegistryTextGeneration(input));
-  return {
+  /** The models that the agent offers a new session, which it makes for that and deletes. */
+  const models = Effect.gen(function* () {
+    const probe = yield* inOwn(probeAcpRegistryConfiguration({ ...input, cwd: OWN_FOLDER }));
+    const { models: found } = buildCheckedAcpRegistrySnapshot({
+      instanceId,
+      displayName: undefined,
+      accentColor: undefined,
+      continuationKey: "",
+      settings,
+      checkedAt: "",
+      inspection: { status: "ready", agentId: "", version: null, distribution: "local" },
+      probe,
+    });
+    return found.filter(({ isCustom }) => !isCustom).slice(0, MODELS);
+  }).pipe(Effect.scoped, Effect.provideContext(files));
+  const runs = {
     vmTextGeneration: () => ({
       ...noTexts,
       generateBranchName: (request) => inOwn(texts.generateBranchName(request)),
@@ -962,20 +1045,20 @@ const makeOwnRuns = Effect.fnUntraced(function* (
         // Before it starts, so that the wait for a slow name isn't counted as the agent's.
       ).pipe(inLoginVm(threadId), (deletion) => turns.withPermit(deletion)),
   } satisfies Pick<ProviderInstance, "vmTextGeneration" | "vmDeleteSessions">;
+  return { models, runs };
 });
 
 /**
  * What a VM thread may count on. Nothing asked the agent before its first session, whose models and
  * commands upstream's driver has added.
  */
-const snapshotInVm = (snapshot: ServerProvider, settings: AcpRegistrySettings): ServerProvider => {
+const snapshotInVm = (snapshot: ServerProvider, runs: boolean, refusal: string): ServerProvider => {
   const {
     message: _message,
     nativeSessions: _nativeSessions,
     configurableProviders: _configurableProviders,
     ...rest
   } = snapshot;
-  const runs = hasCommand(settings);
   return {
     ...rest,
     installed: runs,
@@ -988,17 +1071,73 @@ const snapshotInVm = (snapshot: ServerProvider, settings: AcpRegistrySettings): 
       ? { status: "disabled" }
       : runs
         ? { status: "ready" }
-        : {
-            status: "error",
+        : { status: "error", message: refusal }),
+  };
+};
+
+const refusalOf = (settings: AcpRegistrySettings, commands: boolean) => {
+  if (settings.source === "registry") return NO_REGISTRY_AGENT;
+  return commands
+    ? "Enter the command that starts the agent in the thread's VM."
+    : "T3 Code can't run a command of your own as an agent in a VM yet.";
+};
+
+/** An OpenCode instance as it is known without starting its VM. */
+const snapshotOfOpenCode = (
+  snapshot: ServerProvider,
+  { signedIn, models }: Effect.Success<Effect.Success<ReturnType<typeof makeAcpVmSignIn>>["state"]>,
+  { freeModels, downloaded }: { readonly freeModels: boolean; readonly downloaded: boolean },
+): ServerProvider => {
+  const usable = signedIn.length > 0 || freeModels;
+  const { message: _message, ...rest } = snapshotInVm(snapshot, true, "");
+  return {
+    ...rest,
+    ...(OPENCODE_ICON_URL === null ? {} : { iconUrl: OPENCODE_ICON_URL }),
+    version: OPENCODE_VERSION,
+    // A new version of T3 Code can bring one of OpenCode's, which the next turn downloads.
+    installed: downloaded || usable,
+    auth:
+      signedIn.length > 0
+        ? {
+            status: "authenticated",
+            label: signedIn.map(({ name }) => name).join(", "),
+            canLogout: true,
+          }
+        : { status: freeModels ? "unknown" : "unauthenticated", canLogout: false },
+    setup: { canInstall: false, canAuthenticate: snapshot.enabled },
+    supportsVmIsolation: snapshot.enabled && usable,
+    // An agent that runs since before the last look can lack models, but knows more of those it has.
+    models:
+      models.length === 0
+        ? usable
+          ? snapshot.models
+          : snapshot.models.filter(({ isCustom, slug }) => isCustom || slug === "default")
+        : [
+            ...models.map(
+              (model) => snapshot.models.find(({ slug }) => slug === model.slug) ?? model,
+            ),
+            ...snapshot.models.filter(
+              ({ isCustom, slug }) => isCustom && !models.some((model) => model.slug === slug),
+            ),
+          ],
+    ...(!snapshot.enabled || (usable && models.length > 0)
+      ? {}
+      : usable
+        ? {
             message:
-              settings.source === "local"
-                ? "Enter the command that starts the agent in the thread's VM."
-                : "T3 Code can't run agents from the ACP Registry in a VM yet.",
+              "OpenCode's models aren't listed yet. If none appear, refresh the provider status.",
+          }
+        : {
+            status: "warning",
+            message: downloaded
+              ? "Sign in to GitHub Copilot, ChatGPT or an API key to use OpenCode."
+              : "OpenCode isn't downloaded yet. Signing in downloads it.",
           }),
   };
 };
 
 type AcpVmDriverEnv =
+  | AcpVmOpenCodeDrive
   | Exclude<
       Effect.Services<ReturnType<typeof makeAdapterInVm>>,
       ProjectionStore.ProjectionStoreV2 | Scope.Scope
@@ -1012,16 +1151,50 @@ export const withAcpVm = <R>(driver: AnyProviderDriver<R>): AnyProviderDriver<R 
     : {
         ...driver,
         create: Effect.fn("AcpVm.createDriver")(function* (input) {
-          const settings: AcpRegistrySettings = { ...input.config, enabled: input.enabled };
+          const { instanceId, enabled } = input;
+          const saved: AcpRegistrySettings = { ...input.config, enabled };
+          const openCode = isOpenCode(saved);
+          const settings = openCode ? openCodeSettings(saved) : saved;
+          const recipes = yield* VmLoginRecipes;
+          if (openCode) {
+            const { ensure } = yield* AcpVmOpenCodeDrive;
+            yield* recipes.provide(instanceId, openCodeRecipeFor(saved, ensure));
+          }
           const instance = yield* (
             driver
               // The instance's variables are for an agent on the host, and can hold secrets.
-              .create({ ...input, environment: [] })
+              .create({ ...input, config: settings, environment: [] })
               .pipe(closedToHost)
           );
           const { snapshot } = instance;
-          const recipe = (yield* VmLoginRecipes).get(input.instanceId);
-          const inVm = (machine: ServerProvider) => snapshotInVm(machine, settings);
+          const recipe = recipes.get(instanceId);
+          const own =
+            recipe === undefined ? undefined : yield* makeOwnRuns(instanceId, settings, recipe);
+          const { adapter, endAgents } = yield* makeAdapterInVm(instanceId, settings).pipe(
+            Effect.provide(ProjectionStore.layer),
+          );
+          const signIn =
+            openCode && own !== undefined
+              ? yield* makeAcpVmSignIn({
+                  instanceId,
+                  enabled,
+                  freeModels: saved.freeModels,
+                  models: own.models,
+                  onChanged: instance.invalidateCaches ?? Effect.void,
+                  endAgents: endAgents("signedOut"),
+                })
+              : undefined;
+          const commands = yield* VmAcpCommands;
+          const runs = recipe !== undefined || (commands && hasCommand(settings));
+          const inVm = Effect.fnUntraced(function* (machine: ServerProvider) {
+            if (signIn === undefined) {
+              return snapshotInVm(machine, runs, refusalOf(saved, commands));
+            }
+            return snapshotOfOpenCode(machine, yield* signIn.state, {
+              freeModels: saved.freeModels,
+              downloaded: yield* signIn.isDownloaded,
+            });
+          });
           // Only what is known not to start or read anything on the host: upstream can add to it.
           return {
             instanceId: instance.instanceId,
@@ -1039,15 +1212,23 @@ export const withAcpVm = <R>(driver: AnyProviderDriver<R>): AnyProviderDriver<R 
               ...(snapshot.isAwaitingFirstCheck === undefined
                 ? {}
                 : { isAwaitingFirstCheck: snapshot.isAwaitingFirstCheck }),
-              getSnapshot: Effect.map(snapshot.getSnapshot, inVm),
-              refresh: Effect.map(snapshot.refresh, inVm),
-              streamChanges: Stream.map(snapshot.streamChanges, inVm),
+              getSnapshot: Effect.flatMap(snapshot.getSnapshot, inVm),
+              refresh: Effect.flatMap(snapshot.refresh, inVm),
+              streamChanges: (signIn === undefined
+                ? snapshot.streamChanges
+                : Stream.merge(
+                    snapshot.streamChanges,
+                    Stream.mapEffect(signIn.changes, () => snapshot.getSnapshot),
+                  )
+              ).pipe(Stream.mapEffect(inVm)),
             },
-            orchestrationAdapter: yield* makeAdapterInVm(input.instanceId, settings).pipe(
-              Effect.provide(ProjectionStore.layer),
-            ),
+            orchestrationAdapter: adapter,
+            vmEndAgents: endAgents("removed"),
             textGeneration: noTexts,
-            ...(recipe === undefined ? {} : yield* makeOwnRuns(input.instanceId, settings, recipe)),
+            ...own?.runs,
+            ...(signIn === undefined
+              ? {}
+              : { auth: signIn.auth, refreshModels: signIn.refreshModels }),
           };
         }),
       };

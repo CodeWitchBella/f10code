@@ -18,7 +18,7 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
-import { VmLoginRecipes } from "./VmLoginAgents.ts";
+import { makeVmLoginRecipes, VmLoginRecipes } from "./VmLoginAgents.ts";
 
 const CLAUDE = ProviderDriverKind.make("claudeAgent");
 const CODEX = ProviderDriverKind.make("codex");
@@ -31,12 +31,19 @@ const instances = {
   opencode_work: ACP,
   copilot: ACP,
 };
-const recipe = (agent: string) => ({ agent, drive: "", hosts: [], toolOf: () => undefined });
-const recipes = new Map([
-  ["opencode", recipe("opencode")],
-  ["opencode_work", recipe("opencode")],
-  ["copilot", recipe("copilot")],
-]);
+const recipe = (agent: string) => ({
+  agent,
+  drive: Effect.succeed(""),
+  hosts: [],
+  toolOf: () => undefined,
+});
+const recipes = makeVmLoginRecipes(
+  new Map([
+    ["opencode", recipe("opencode")],
+    ["opencode_work", recipe("opencode")],
+    ["copilot", recipe("copilot")],
+  ]),
+);
 
 const layer = ProviderReplayHarness.layerWithRegistry(
   { name: "vm-provider-switch" },

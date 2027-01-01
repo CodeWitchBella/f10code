@@ -2956,7 +2956,7 @@ const make = Effect.gen(function* () {
         const child = yield* agentOpen(
           vm,
           {
-            command: ["/bin/bash", "-l"],
+            command: input.command ?? ["/bin/bash", "-l"],
             env: { TERM: "xterm-256color", ...input.env },
             ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
           },
@@ -3503,6 +3503,13 @@ const make = Effect.gen(function* () {
     yield* withLock(entry, deleteDueLogin(entry, instanceId));
   }, provideHost);
 
+  /** Not one that is still to be deleted. */
+  const hasLoginVm = Effect.fn("VmRuntime.hasLoginVm")(function* (instanceId: string) {
+    const { dataDisk } = yield* locate(loginVmId(instanceId));
+    if (!(yield* exists(dataDisk))) return false;
+    return !(yield* loginRemovals.isDue(instanceId).pipe(Effect.orElseSucceed(() => true)));
+  }, provideHost);
+
   const deleteLoginVm = Effect.fn("VmRuntime.deleteLoginVm")(function* <A, E>(
     instanceId: string,
     save: Effect.Effect<A, E>,
@@ -3704,6 +3711,7 @@ const make = Effect.gen(function* () {
             new VmBootError({ vmId, stage: "start", detail: "A thread can't have this id." }),
           ),
     loginVm: (instanceId: string) => ensure(loginVmId(instanceId)),
+    hasLoginVm,
     deleteLoginVm,
     peek: (vmId: VmId, input: VmCommand) =>
       isThreadVm(vmId) ? peek(vmId, input).pipe(provideHost) : Effect.undefined,

@@ -283,6 +283,8 @@ const shouldRetainMissingProviderModels = (provider: ServerProvider): boolean =>
   }
 
   if (provider.driver === ProviderDriverKind.make("acpRegistry")) {
+    // In VMs, what was listed is kept with the sign-in, and goes with it.
+    if (provider.supportsVmIsolation !== undefined) return false;
     // Only completed ACP discovery provides nativeSessions and inventory; placeholder probes cannot establish auth for agents without sign-in.
     return !(
       provider.installed &&

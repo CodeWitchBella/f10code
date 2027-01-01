@@ -298,8 +298,9 @@ absent for a VM of their own (`threadVmId`), as does a native subagent's. Only t
 An agent whose sign-in the proxy can't keep on the host needs it in the guest, where the thread's code could read it. So
 such an agent runs in a VM of its own, one for each provider instance, and works in the thread's VM through T3 Code's tools
 ([`VmWorkTools.ts`](../../apps/server/src/vm/VmWorkTools.ts)). Which agents do is one map,
-[`VmLoginRecipes`](../../apps/server/src/vm/VmLoginAgents.ts); without a recipe an ACP agent runs in the thread's VM. Only
-`vm:prove:acp`'s own server has any yet, and no flag, setting or variable may add one.
+[`VmLoginRecipes`](../../apps/server/src/vm/VmLoginAgents.ts), which an instance fills from its settings as it is made: OpenCode from the
+registry so far. Every other ACP agent is refused. It must not run in the thread's VM instead, where a sign-in would be lost, and nothing a
+user writes in the settings may choose a program.
 
 - **Nothing of a project runs there.** The protection is that the agent's own tools are off, so nothing a model writes is
   executed beside the sign-in. Turning them off is the recipe's job. One that touches neither files nor programs, as a question to the
@@ -312,7 +313,19 @@ such an agent runs in a VM of its own, one for each provider instance, and works
   the rules of each agent that can be picked are set there too, or another file could give one of them more. OpenCode's plugins that let a
   file add a command or a local MCP server are off, since both can run a program beside the sign-in. **Two ways stay open to whoever writes
   such a file:** a provider's `package`, which is code, and an `identities` command. Nothing in our VM writes one, but a sign-in can bring
-  settings of its own: OpenCode's Console brings providers with packages, a `https://` origin a whole file. Offer neither before that is closed.
+  settings of its own: OpenCode's Console brings providers with packages, a `https://` origin a whole file.
+- **It is offered only accounts that bring no code.** OpenCode's list is longer than
+  [ours](../../apps/server/src/orchestration-v2/Adapters/AcpVmOpenCodeSignIn.ts). Left out are an OpenCode account and **also an OpenCode Zen API key**:
+  with either, it takes a config from opencode.ai that can name packages and MCP servers, and the proxy can't tell that address from the
+  models', as it sees only host names. The free models ask for none as long as there is no such credential. A server of the user's own is left out
+  for the same reason. What is offered also decides which hosts the VM reaches.
+- **A sign-in is OpenCode's own command at a terminal,** one fixed command for each method and never a shell, since the user's keys go straight
+  to it. Its output can hold a code or a pasted key, so nothing of it goes to a log, an error or the disk. Cancelling it, a client that stays
+  away and a VM that dies each end it. What was saved by then is looked up again, since a user who cancelled has to know of a sign-in to remove it.
+- **Signing out deletes the VM.** OpenCode's own sign-out leaves the token readable in its database file. So it is for all accounts of the
+  instance, and its threads go on with their history told again. It ends nothing at the vendor.
+- **T3 Code keeps what the VM said last,** so that showing an instance starts none: what it is signed in to and its models, next to the VMs and
+  without a secret. It asks again after a sign-in and when the user refreshes, never by itself. What it kept counts only while the VM's disk is there.
 - **No agent works on after its turn.** An agent's typed command can end its turn at once and go on, where T3 Code sees no tool call and
   Stop does nothing. So the wire refuses those that the recipe doesn't name (`commands`).
 - **A background command belongs to the thread, not to the agent.** It runs in the thread's VM, so it holds that one awake and not the

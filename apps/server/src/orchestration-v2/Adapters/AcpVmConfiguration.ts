@@ -10,7 +10,7 @@ type Coordinator = AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator["
 
 // OpenCode 2.7.0 with the keys of eight providers lists 519 models, 356 of them OpenRouter's, and
 // its options have 800 characters. Kiro's have 2,800, the most in the recorded sessions.
-const MODELS = 1_000;
+export const MODELS = 1_000;
 const OPTION_CHARS = { thread: 6_000, total: 24_000 };
 /** Models that a session was on. Upstream keeps the options of each, also when it isn't listed. */
 const USED_MODELS = { thread: 40, total: 1_000 };

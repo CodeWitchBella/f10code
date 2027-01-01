@@ -8,7 +8,8 @@ import { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { isRuntimeModeAbove, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { isVmDriver, vmThreadFolder } from "@t3tools/contracts/vm";
+import { vmThreadFolder } from "@t3tools/contracts/vm";
+import { runsInVms } from "@t3tools/shared/vmProviders";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -212,7 +213,7 @@ const resolveVmThreadPolicy = Effect.fn("RuntimePolicyV2.resolveVmThread")(funct
     return yield* new RuntimePolicyVmUnsupportedError({
       threadId: input.thread.id,
       providerInstanceId: instanceId,
-      ...(snapshot?.message !== undefined && isVmDriver(snapshot.driver)
+      ...(snapshot?.message !== undefined && runsInVms(snapshot.driver)
         ? { notReady: snapshot.message }
         : {}),
     });

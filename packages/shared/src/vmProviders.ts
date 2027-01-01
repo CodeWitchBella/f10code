@@ -6,9 +6,13 @@ type Readiness = Pick<
   "driver" | "enabled" | "installed" | "status" | "auth" | "supportsVmIsolation"
 >;
 
+/** ACP agents are here too, though no client offers them yet: one that can't run says why. */
+export const runsInVms = (driver: ServerProvider["driver"]) =>
+  isVmDriver(driver) || driver === "acpRegistry";
+
 /** An agent that VMs run, but whose instance isn't set up on the server. */
 export const vmProviderNotReady = (provider: Readiness): boolean =>
-  isVmDriver(provider.driver) &&
+  runsInVms(provider.driver) &&
   (!provider.enabled ||
     !provider.installed ||
     provider.status === "error" ||
