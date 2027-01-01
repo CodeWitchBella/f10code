@@ -312,20 +312,26 @@ export const proveOpenCode = Effect.fn("vmProve.acpOpenCode")(function* (
           offered.includes(wanted.at(-1)!),
         `${offered.length} tools; not these: ${differences(offered, wanted)}`,
       );
+      // T3 Code's own run for a branch's name has no tools.
+      const inTurns = cold.requests.filter(({ tools }) => tools.length > 0);
+      const forNames = cold.requests
+        .filter(({ tools }) => tools.length === 0)
+        .map(({ model }) => model);
       const ofEach = (threadId: ThreadId, model: string) =>
-        cold.requests.filter(
+        inTurns.filter(
           ({ body, model: asking }) =>
             asking === model.split("/")[1] && body.includes(threadId === a ? "made-a" : "made-b"),
         );
       push(
-        "A turn asks only the thread's model, once for each step: no title, summary or other model",
-        cold.requests.length === 6 &&
+        "Only the thread's model is asked: once for each step of a turn, and by T3 Code for the branch's name",
+        inTurns.length === 6 &&
+          forNames.toSorted().join() === "gpt-6-sol,plain" &&
           ofEach(a, MODEL).length === 3 &&
           ofEach(b, GPT_MODEL).length === 3,
-        cold.requests.map(({ model }) => model).join(", "),
+        `${inTurns.map(({ model }) => model).join(", ")}; for names: ${forNames.join(", ")}`,
       );
 
-      const firstBody = cold.requests[0]?.body ?? "";
+      const firstBody = inTurns[0]?.body ?? "";
       const namedFolder = /Working directory: (.*?)(?:\\n|$)/u.exec(firstBody)?.[1];
       push(
         "The model is told one place for the project: OpenCode names the same folder as T3 Code",
@@ -337,10 +343,10 @@ export const proveOpenCode = Effect.fn("vmProve.acpOpenCode")(function* (
       const others = OTHER_TEXTS.filter((text) => seen.some(({ body }) => body.includes(text)));
       push(
         "The model gets the project's AGENTS.md from the thread's VM, marked as the project's, and no other text that OpenCode finds",
-        cold.requests.every(({ body }) => body.split(PROJECT_TEXT).length === 2) &&
+        inTurns.every(({ body }) => body.split(PROJECT_TEXT).length === 2) &&
           firstBody.includes("<project_instructions>") &&
           others.length === 0,
-        `AGENTS.md: ${cold.requests.map(({ body }) => body.split(PROJECT_TEXT).length - 1).join(", ")}x; others: ${others.join(", ") || "none"}`,
+        `AGENTS.md: ${inTurns.map(({ body }) => body.split(PROJECT_TEXT).length - 1).join(", ")}x; others: ${others.join(", ") || "none"}`,
       );
 
       yield* Console.log("Asking for OpenCode's own tools by name...");
