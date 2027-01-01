@@ -6,6 +6,7 @@ import { webGhosttyHost } from "../../terminal/ghostty/host";
 import { ensureLocalApi } from "../../localApi";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { terminalThemeFromApp } from "../ThreadTerminalDrawer";
+import { SignInTerminalActions } from "./SignInTerminalActions";
 
 export default function ProviderAuthTerminal({
   output,
@@ -73,6 +74,13 @@ export default function ProviderAuthTerminal({
         ref={mountSurface}
         aria-label={gt`Provider sign-in terminal`}
         className="relative h-64 overflow-hidden rounded-md border border-border"
+      />
+      <SignInTerminalActions
+        output={output}
+        onKey={(data) => {
+          respond({ type: "terminal", data });
+          surface?.focus();
+        }}
       />
       {error ? (
         <p role="alert" className="mt-2 text-xs text-destructive">

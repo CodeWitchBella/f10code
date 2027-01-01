@@ -98,7 +98,7 @@ export function ProviderModelsSection({
     () => new Map(),
   );
   const listing = listProviderModels(
-    { models, hiddenModels, favoriteModels, modelOrder },
+    { models, hiddenModels, favoriteModels, modelOrder, driver: driverKind ?? undefined },
     heldPlacements,
     filter,
   );

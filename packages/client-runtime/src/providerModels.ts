@@ -98,11 +98,13 @@ export interface ProviderModelLists {
   readonly hiddenModels: ReadonlyArray<string>;
   readonly favoriteModels: ReadonlyArray<string>;
   readonly modelOrder: ReadonlyArray<string>;
+  /** ACP agents say which options a model has only once it is used. */
+  readonly driver?: string | undefined;
 }
 
 /** Favorites, then the shown models, then the hidden ones, each in the saved order. */
 export function listProviderModels(
-  { models, hiddenModels, favoriteModels, modelOrder }: ProviderModelLists,
+  { models, hiddenModels, favoriteModels, modelOrder, driver }: ProviderModelLists,
   /** Keeps a model toggled on its own in its group: true for hidden. */
   held: ReadonlyMap<string, boolean>,
   filter: string,
@@ -149,7 +151,7 @@ export function listProviderModels(
     allBuiltInHidden: builtIn.length > 0 && builtIn.every(({ slug }) => hidden.has(slug)),
     favoriteCount: rows.filter(({ group }) => group === "favorite").length,
     hiddenCount: rows.filter((row) => row.hidden).length,
-    flagMissingReasoning: models.some(hasReasoningControl),
+    flagMissingReasoning: driver !== "acpRegistry" && models.some(hasReasoningControl),
   };
 }
 
@@ -298,6 +300,7 @@ export function providerModelLists({
     models: providerModelsForDisplay(description.provider?.models, customModels),
     hiddenModels: preferences?.hiddenModels ?? [],
     modelOrder: preferences?.modelOrder ?? [],
+    driver: description.row.driver,
     // Older mobile builds saved a favorite under an alias of its model.
     favoriteModels: [
       ...new Set(

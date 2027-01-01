@@ -188,6 +188,13 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["Google account", msg("Google account")],
   ["Gemini API key", msg("Gemini API key")],
   ["Local command", msg("Local command")],
+  ["Free models", msg("Free models")],
+  [
+    "Offers OpenCode's models that need no account. Whoever hosts them may use what you send, and they often refuse when they are busy.",
+    msg(
+      "Offers OpenCode's models that need no account. Whoever hosts them may use what you send, and they often refuse when they are busy.",
+    ),
+  ],
 ]);
 
 /** The translated copy of a label, description or placeholder a provider package authored. */

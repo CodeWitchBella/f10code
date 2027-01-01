@@ -70,6 +70,24 @@ export const providerUsesCredentials = ({
 }: Pick<ServerProvider, "driver" | "auth">): boolean =>
   driver === "antigravity" && (auth.type === "gemini-api-key" || auth.type === "agent-platform");
 
+/** Whether a sign-out has something to do, which an agent can have that nobody could ask. */
+export const canSignOutOfProvider = (
+  provider: Pick<ServerProvider, "driver" | "auth" | "setup">,
+  auth: Pick<ProviderAuthState, "phase"> | null | undefined,
+): boolean =>
+  !isProviderSignInActive(auth) &&
+  (provider.driver === "acpRegistry"
+    ? provider.auth.canLogout === true
+    : isProviderSignedIn(provider, auth) &&
+      (provider.auth.canLogout ?? provider.setup?.canAuthenticate) === true);
+
+/** Whether T3 Code keeps an agent's sign-ins itself, several side by side for one instance. */
+export const keepsAgentSignIns = ({
+  driver,
+  setup,
+}: Pick<ServerProvider, "driver" | "setup">): boolean =>
+  driver === "acpRegistry" && setup?.canAuthenticate === true;
+
 /** What an account row says while no sign-in runs. */
 export function providerAccountStatus(
   provider: ServerProvider,
@@ -89,7 +107,27 @@ export function providerAccountStatus(
   resolve: M = mSource,
 ): string {
   const { name, program } = providerNames(provider);
-  if (isProviderSignedIn(provider, auth)) return resolve(msg("Signed in."));
+  if (isProviderSignedIn(provider, auth)) {
+    return keepsAgentSignIns(provider) && provider.auth.label !== undefined
+      ? resolve(msg`Signed in with ${{ accounts: provider.auth.label }}.`)
+      : resolve(msg("Signed in."));
+  }
+  if (keepsAgentSignIns(provider) && provider.auth.status === "unknown") {
+    if (provider.auth.canLogout === true) {
+      return resolve(
+        provider.enabled
+          ? msg(
+              "T3 Code can't tell whether you're signed in. Refresh the provider status to look again, or sign out to delete a sign-in that may be there.",
+            )
+          : msg(
+              "T3 Code can't tell whether you're signed in. Turn the provider on and refresh its status to look again, or sign out to delete a sign-in that may be there.",
+            ),
+      );
+    }
+    if (provider.enabled) {
+      return resolve(msg("Not signed in. The free models work without an account."));
+    }
+  }
   if (!provider.enabled) return resolve(msg`Turn on ${{ provider: name }} to sign in.`);
   if (checking || isProviderCheckPending(provider)) {
     return resolve(msg`Checking ${{ provider: name }}…`);
@@ -116,14 +154,28 @@ export function providerAccountStatus(
 
 /** What else signing out does: it reaches a login shared with the provider's CLI, or deletes a saved token. */
 export const providerSignOutNote = (
-  provider: Pick<ServerProvider, "driver" | "auth">,
+  provider: Pick<ServerProvider, "driver" | "auth" | "setup">,
   environment: string,
 ): Msg | string | null =>
   provider.auth.type === "oauthToken"
     ? msg("This deletes the saved token.")
     : provider.driver === "githubCopilot"
       ? msg`This also signs out Copilot in the terminal and every other GitHub Copilot provider that uses this login on ${{ environment }}.`
-      : null;
+      : keepsAgentSignIns(provider)
+        ? provider.auth.label === undefined
+          ? msg("This deletes every sign-in and API key of this provider.")
+          : msg`This deletes every sign-in and API key of this provider: ${{ accounts: provider.auth.label }}.`
+        : null;
+
+/** What is left to do after a sign-out that the accounts' companies aren't told of. */
+export const providerSignedOutNote = (
+  provider: Pick<ServerProvider, "driver" | "setup">,
+): Msg | string | null =>
+  keepsAgentSignIns(provider)
+    ? msg(
+        "The sign-in is deleted from your computer, but the company that gave it doesn't know. To end it there too, remove it in your account with that company.",
+      )
+    : null;
 
 /**
  * Why an account the provider borrows from another program can't be signed out. T3 Code ignores

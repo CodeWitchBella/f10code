@@ -9,14 +9,17 @@ import {
   signInChoices,
 } from "@t3tools/client-runtime/chatgpt-accounts";
 import {
+  canSignOutOfProvider,
   isDiscoveringSignInMethods,
   isProviderSignedIn,
   isProviderSignInActive,
+  keepsAgentSignIns,
   plaintextStorageQuestion,
   providerAccountHasContent,
   providerAccountStatus,
   providerNames,
   providerSignOutBlocked,
+  providerSignedOutNote,
   providerSignOutNote,
   providerUsesCredentials,
   signsInOutsideApp,
@@ -37,7 +40,7 @@ import type { ProviderAuthResponse } from "@t3tools/contracts/providerSetup";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
-import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { Pressable, useWindowDimensions, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import type { MenuAction } from "@react-native-menu/menu";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -56,6 +59,7 @@ import { ProblemRow } from "./components/ProblemRow";
 import { SettingsSection } from "./components/SettingsSection";
 import type { ProviderSignInKeyRow } from "./ProviderFields";
 import { type SettingsTarget } from "./settings-environment-filter";
+import { SignInTerminalRows } from "./SignInTerminalRows";
 
 export function ProviderAccount({
   environment,
@@ -188,9 +192,7 @@ export function ProviderAccount({
     provider.installed;
   const signInDisabled = disabled || state === null;
   const signOutOfAgent = canSignOutOfAcpAgent(provider);
-  const canSignOut =
-    !active &&
-    (signOutOfAgent || (signedIn && (provider.auth.canLogout ?? provider.setup?.canAuthenticate)));
+  const canSignOut = canSignOutOfProvider(provider, state);
   const signOutBlocked = active ? null : providerSignOutBlocked(provider);
   const agentAction = active ? undefined : provider.auth.action;
   const documentationUrl = needsExternalSetup ? provider.setup?.documentationUrl : undefined;
@@ -254,6 +256,8 @@ export function ProviderAccount({
         onPress: () => {
           void run(() => (signOutOfAgent ? logoutAgent(target) : logout(target))).then((done) => {
             if (done && signOutOfAgent) setSignedOutOfAgent(true);
+            const left = done ? providerSignedOutNote(provider) : null;
+            if (left !== null) Dialog.alert(gt`Signed out.`, m(left));
           });
         },
       },
@@ -316,7 +320,7 @@ export function ProviderAccount({
       ? [
           {
             id: "change",
-            title: gt`Switch account`,
+            title: keepsAgentSignIns(provider) ? gt`Sign in with` : gt`Switch account`,
             image: "person.crop.circle",
             attributes: { disabled: signInDisabled },
             ...(methodActions.length > 1
@@ -382,7 +386,7 @@ export function ProviderAccount({
         void run(() => cancel({ environmentId, input: { instanceId, flowId: state.flowId! } }));
       }}
     />
-  ) : (signedIn || signOutOfAgent) && !active && accountActions.length > 0 ? (
+  ) : (signedIn || canSignOut) && !active && accountActions.length > 0 ? (
     <Menu
       accessible
       accessibilityRole="button"
@@ -555,11 +559,13 @@ export function ProviderAccount({
       ) : null}
       {interaction?.type === "terminal"
         ? [
-            <ScrollView key="output" className="max-h-64 px-4 py-3" nestedScrollEnabled>
-              <Text selectable className="font-mono text-sm text-foreground">
-                {interaction.output.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")}
-              </Text>
-            </ScrollView>,
+            <SignInTerminalRows
+              key="output"
+              output={interaction.output}
+              disabled={disabled}
+              onKey={(data) => void send({ type: "terminal", data })}
+              onError={setError}
+            />,
             <ListInputRow
               key="input"
               accessibilityLabel={gt`Terminal response`}

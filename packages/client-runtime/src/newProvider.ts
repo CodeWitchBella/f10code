@@ -73,6 +73,7 @@ import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
 } from "./state/providerInstanceDisplay.ts";
+import { offersManualAgents } from "./vmProviders.ts";
 
 const ACP_REGISTRY_DRIVER = "acpRegistry";
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
@@ -112,7 +113,7 @@ const ACP_OPTIONS: ReadonlyArray<NewProviderOption> = [
     driverKind: ProviderDriverKind.make(ACP_REGISTRY_DRIVER),
     label: msg("ACP Registry"),
     searches: true,
-    note: msg("Search agents that speak the Agent Client Protocol"),
+    note: msg("Find another agent, such as OpenCode"),
   },
   {
     key: ACP_MANUAL_KEY,
@@ -199,6 +200,23 @@ export function defaultNewProviderName(
   return `${label}${id.slice(driver.length).replace("_", " ")}`;
 }
 
+/** The same for an agent of the ACP Registry, whose own name the instance has: "OpenCode 2". */
+export function defaultAcpAgentName(
+  { name }: Pick<AcpRegistrySearchAgent, "name">,
+  taken: ReadonlySet<string>,
+): string {
+  const idWith = (ids: ReadonlySet<string>) =>
+    newProviderInstanceId(
+      {
+        driver: ProviderDriverKind.make(ACP_REGISTRY_DRIVER),
+        label: name,
+        instanceIdOverride: null,
+      },
+      ids,
+    );
+  return `${name}${idWith(taken).slice(idWith(new Set()).length).replace("_", " ")}`;
+}
+
 const INSTANCE_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 
 export function newProviderInstanceIdProblem(
@@ -261,13 +279,16 @@ export const newProviderEnvironments = (
     ? []
     : environments.filter((environment) => isReady(environment) && environment.canManage);
 
+const runsHere = ({ key, driverKind }: NewProviderOption): boolean =>
+  isVmDriver(driverKind) && (key !== ACP_MANUAL_KEY || offersManualAgents);
+
 /** The providers at least one of the environments allows, web's featured ones apart. */
 export function newProviderOptions(
   environments: ReadonlyArray<ProvidersEnvironment>,
-  canRun: (driver: ProviderDriverKind) => boolean = isVmDriver,
+  canRun: (option: NewProviderOption) => boolean = runsHere,
 ) {
   const allowed = (option: NewProviderOption) =>
-    canRun(option.driverKind) &&
+    canRun(option) &&
     environments.some(
       ({ config }) => config !== null && newProviderDenial(config.managedPolicy, option) === null,
     );
@@ -1041,9 +1062,15 @@ export function newProviderView(
   const taken = takenProviderInstanceIds(...ready.map(({ config }) => config.settings));
   // Only the provider's first account goes by the provider's own name.
   const needsName = !chatGpt && taken.has(defaultInstanceIdForDriver(driver));
+  const unnamedAgent = shown.named ? undefined : entry.draft.agent;
   const draft: NewProviderDraft = {
     ...shown.draft,
-    label: shown.named || !needsName ? shown.draft.label : "",
+    label:
+      unnamedAgent !== undefined
+        ? defaultAcpAgentName(unnamedAgent, taken)
+        : shown.named || !needsName
+          ? shown.draft.label
+          : "",
   };
   const describe = (edited: NewProviderDraft) =>
     // An environment that is away doesn't take the details with it.
@@ -1060,7 +1087,13 @@ export function newProviderView(
   );
   const description = describe(complete);
   const instanceId =
-    sentBefore?.instanceId ?? draft.chatGptId ?? newProviderInstanceId(draft, taken);
+    sentBefore?.instanceId ??
+    draft.chatGptId ??
+    newProviderInstanceId(
+      // The ID gets a number of its own.
+      unnamedAgent === undefined ? draft : { ...draft, label: unnamedAgent.name },
+      taken,
+    );
   const idProblem =
     sentBefore === null ? newProviderInstanceIdProblem(instanceId, taken, resolve) : null;
   const nameProblem =

@@ -903,6 +903,13 @@ export const VM_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set([
 ]);
 export const isVmDriver = (driver: ProviderDriverKind) => VM_DRIVERS.has(driver);
 
+/**
+ * Agents of the ACP Registry that VMs run. All of them share one driver, so that alone doesn't say
+ * whether an instance can run. Each instance keeps a sign-in of its own, so one can be added again.
+ */
+const VM_ACP_AGENTS: ReadonlySet<string> = new Set(["opencode"]);
+export const isVmAcpAgent = (agentId: string) => VM_ACP_AGENTS.has(agentId);
+
 /** The VM a VM thread works in. */
 export const threadVmId = (thread: {
   readonly id: ThreadId;

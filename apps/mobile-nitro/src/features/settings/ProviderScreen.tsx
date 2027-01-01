@@ -30,6 +30,7 @@ import {
   getProviderRestartNotice,
   isProviderUpdateActive,
 } from "@t3tools/client-runtime/provider-update";
+import { describeInVm, takesVariables } from "@t3tools/client-runtime/vm-providers";
 import { providerPageStatus } from "@t3tools/client-runtime/provider-page-text";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { ProviderSecretSetting } from "@t3tools/client-runtime/provider-secret-forms";
@@ -233,8 +234,8 @@ function ProviderDetail(props: {
       </ProviderPage>
     );
   }
-  const description = describeProviderInstance(
-    { config: environment.serverConfig, providers, row, projectIds },
+  const description = describeInVm(
+    describeProviderInstance({ config: environment.serverConfig, providers, row, projectIds }, m),
     m,
   );
   const { instance, name, provider } = description;
@@ -476,14 +477,16 @@ function ProviderDetail(props: {
       description={description}
       providers={providers}
     />,
-    <ProviderEnvironmentSection
-      key="environment"
-      description={description}
-      disabled={disabled}
-      onOpenVariable={(variable) =>
-        navigation.push("ProviderVariable", { environmentId, instanceId, name: variable })
-      }
-    />,
+    takesVariables(row.driver) ? (
+      <ProviderEnvironmentSection
+        key="environment"
+        description={description}
+        disabled={disabled}
+        onOpenVariable={(variable) =>
+          navigation.push("ProviderVariable", { environmentId, instanceId, name: variable })
+        }
+      />
+    ) : null,
     <GroupedSection
       key="accentColor"
       title={m(msg("Appearance"))}

@@ -6,6 +6,7 @@ import {
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { isVmDriver } from "@t3tools/contracts/vm";
+import { isReplacedByAcpAgent } from "@t3tools/client-runtime/vm-providers";
 import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -32,7 +33,11 @@ export function isDriverOffered(config: DriverRules, driver: ProviderDriverKind)
 
 /** Whether `driver` is ruled out only because VMs can't run it. One the policy disallows is left unmentioned. */
 export function isDriverUnsupported(config: DriverRules, driver: ProviderDriverKind): boolean {
-  return isManagedDriverAllowed(config?.managedPolicy, driver) && !isVmDriver(driver);
+  return (
+    isManagedDriverAllowed(config?.managedPolicy, driver) &&
+    !isVmDriver(driver) &&
+    !isReplacedByAcpAgent(driver)
+  );
 }
 
 /** The policy an environment's administrator applies, or undefined when it is unmanaged. */

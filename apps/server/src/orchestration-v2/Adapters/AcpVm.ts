@@ -1071,7 +1071,12 @@ const snapshotInVm = (snapshot: ServerProvider, runs: boolean, refusal: string):
       ? { status: "disabled" }
       : runs
         ? { status: "ready" }
-        : { status: "error", message: refusal }),
+        : {
+            status: "error",
+            message: refusal,
+            availability: "unavailable",
+            unavailableReason: refusal,
+          }),
   };
 };
 
@@ -1098,8 +1103,8 @@ const snapshotOfOpenCode = (
     ...rest,
     ...(OPENCODE_ICON_URL === null ? {} : { iconUrl: OPENCODE_ICON_URL }),
     version: OPENCODE_VERSION,
-    // A new version of T3 Code can bring one of OpenCode's, which the next turn downloads.
-    installed: downloaded || usable || !checked,
+    // What is missing is downloaded by whatever needs it, so clients need not ask for it first.
+    installed: true,
     auth:
       signedIn.length > 0
         ? {
@@ -1112,7 +1117,8 @@ const snapshotOfOpenCode = (
             status: freeModels || !checked ? "unknown" : "unauthenticated",
             canLogout: !checked,
           },
-    setup: { canInstall: false, canAuthenticate: snapshot.enabled },
+    // Also when it is off, as it can be signed out of.
+    setup: { canInstall: false, canAuthenticate: true },
     supportsVmIsolation: snapshot.enabled && usable,
     // An agent that runs since before the last look can lack models, but knows more of those it has.
     models:

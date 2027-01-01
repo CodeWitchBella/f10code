@@ -7,14 +7,17 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { signInChoices } from "@t3tools/client-runtime/chatgpt-accounts";
 import {
+  canSignOutOfProvider,
   isDiscoveringSignInMethods,
   isProviderSignedIn,
   isProviderSignInActive,
+  keepsAgentSignIns,
   plaintextStorageQuestion,
   providerAccountHasContent,
   providerAccountStatus,
   providerNames,
   providerSignOutBlocked,
+  providerSignedOutNote,
   providerSignOutNote,
   providerUsesCredentials,
   signsInOutsideApp,
@@ -121,6 +124,7 @@ export function ProviderAuthenticationSection({
   const signedIn = isProviderSignedIn(provider, auth);
   const isDiscovering = !query.error && isDiscoveringSignInMethods(provider, auth);
   const needsExternalSetup = signsInOutsideApp(provider, auth);
+  const canSignOut = canSignOutOfProvider(provider, auth);
   const usesCredentials = providerUsesCredentials(provider);
   const { name } = providerNames(provider);
   const signInPlace = useSignInPlace(environmentId);
@@ -272,7 +276,12 @@ export function ProviderAuthenticationSection({
       note === null ? question : `${question} ${m(note)}`,
     );
     if (confirmed && (await run("signOut", () => logout(target)))) {
-      toastManager.add({ type: "success", title: gt`Signed out of ${{ provider: name }}` });
+      const left = providerSignedOutNote(provider);
+      toastManager.add({
+        type: "success",
+        title: gt`Signed out of ${{ provider: name }}`,
+        ...(left === null ? {} : { description: m(left) }),
+      });
     }
   }
 
@@ -360,13 +369,15 @@ export function ProviderAuthenticationSection({
           ) : undefined
         ) : (
           <>
-            {signedIn ? (
+            {signedIn || canSignOut ? (
               <ProviderAccountMenu
                 switchLabel={
                   provider.setup?.canAuthenticate !== false && canStart
                     ? usesCredentials
                       ? gt`Reconnect`
-                      : gt`Switch account`
+                      : keepsAgentSignIns(provider)
+                        ? gt`Sign in with`
+                        : gt`Switch account`
                     : null
                 }
                 methods={methods}
@@ -374,11 +385,7 @@ export function ProviderAuthenticationSection({
                 pending={pending === "start" || pending === "signOut"}
                 disabled={disabled || !auth}
                 onSwitch={startSignIn}
-                onSignOut={
-                  (provider.auth.canLogout ?? provider.setup?.canAuthenticate)
-                    ? () => void signOut()
-                    : null
-                }
+                onSignOut={canSignOut ? () => void signOut() : null}
                 signOutBlocked={signOutBlocked && m(signOutBlocked)}
               />
             ) : provider.setup?.canAuthenticate !== false ? (

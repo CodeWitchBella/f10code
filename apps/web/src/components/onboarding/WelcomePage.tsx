@@ -823,7 +823,7 @@ function AgentsSection({
                     <ACPRegistryIcon className="size-4" />
                   </RowIcon>
                   <span className="min-w-0 flex-1 text-sm text-muted-foreground">
-                    <T>More agents in the ACP Registry</T>
+                    <T>OpenCode, with GitHub Copilot, ChatGPT or an API key</T>
                   </span>
                   <Button
                     size="xs"
@@ -831,7 +831,7 @@ function AgentsSection({
                     disabled={!canManageProviders}
                     onClick={() => setAddingProvider(true)}
                   >
-                    <T>Browse</T>
+                    {gt({ context: "verb, adds a provider" })`Add`}
                   </Button>
                 </div>
               ) : null}

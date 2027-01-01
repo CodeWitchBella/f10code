@@ -19,6 +19,7 @@ import {
   isConfiguredAcpRegistryAgent,
   isFirstClassAcpAgent,
 } from "@t3tools/client-runtime/acp-agents";
+import { offersManualAgents } from "@t3tools/client-runtime/vm-providers";
 import { ChevronDownIcon, ExternalLinkIcon, SearchIcon } from "lucide-react";
 import { type M, msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { type FormEvent, type Ref, useState } from "react";
@@ -179,25 +180,27 @@ export function AcpRegistrySearchStep({
             <T>More agents</T>
           </h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            <T>Agents from the ACP Registry, an open list of coding agents.</T>
+            <T>Agents from the ACP Registry. Of these, only OpenCode runs in VMs so far.</T>
           </p>
         </div>
-        <Menu>
-          <MenuTrigger
-            render={<Button size="sm" variant="outline" disabled={preparingId !== null} />}
-          >
-            <T>Set up manually</T>
-            <ChevronDownIcon aria-hidden />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            <MenuItem onClick={onLocalConfiguration}>
-              <T>Run a local command</T>
-            </MenuItem>
-            <MenuItem onClick={onManualConfiguration}>
-              <T>Enter a registry ID</T>
-            </MenuItem>
-          </MenuPopup>
-        </Menu>
+        {offersManualAgents ? (
+          <Menu>
+            <MenuTrigger
+              render={<Button size="sm" variant="outline" disabled={preparingId !== null} />}
+            >
+              <T>Set up manually</T>
+              <ChevronDownIcon aria-hidden />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={onLocalConfiguration}>
+                <T>Run a local command</T>
+              </MenuItem>
+              <MenuItem onClick={onManualConfiguration}>
+                <T>Enter a registry ID</T>
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+        ) : null}
       </div>
 
       <form onSubmit={handleSearch}>
@@ -278,7 +281,7 @@ export function AcpRegistrySearchStep({
               <T>No compatible agents found</T>
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              <T>Try a broader search.</T>
+              <T>Only OpenCode runs in VMs so far.</T>
             </p>
           </div>
         ) : (

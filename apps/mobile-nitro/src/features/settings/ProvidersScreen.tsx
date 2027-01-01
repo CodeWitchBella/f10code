@@ -10,14 +10,17 @@ import {
 import { canSignOutOfAcpAgent } from "@t3tools/client-runtime/acp-sessions";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
+  canSignOutOfProvider,
   isDiscoveringSignInMethods,
   isProviderSignedIn,
   isProviderSignInActive,
+  keepsAgentSignIns,
   plaintextStorageQuestion,
   providerAccountHasContent,
   providerAccountStatus,
   providerNames,
   providerSignOutBlocked,
+  providerSignedOutNote,
   providerSignOutNote,
   providerUsesCredentials,
   signsInOutsideApp,
@@ -78,6 +81,7 @@ import { ProblemRow } from "./ProblemRow.tsx";
 import type { ProviderSignInKeyRow } from "./ProviderFields.tsx";
 import { ProvidersAdvancedSection } from "./ProvidersAdvancedSection.tsx";
 import { useProviderAccounts } from "./providers.ts";
+import { signInTerminalRows } from "./SignInTerminalRows.tsx";
 import { TextGeneratorsSection } from "./TextGeneratorScreens.tsx";
 import { UpdateAllProviders } from "./UpdateAllProviders.tsx";
 import { UsageSourcesSection } from "./UsageSourceScreens.tsx";
@@ -281,10 +285,7 @@ export function ProviderAccount(props: {
     provider.enabled &&
     provider.installed;
   const signOutOfAgent = canSignOutOfAcpAgent(provider);
-  const canSignOut =
-    !active &&
-    (signOutOfAgent ||
-      (signedIn && (provider.auth.canLogout ?? provider.setup?.canAuthenticate) === true));
+  const canSignOut = canSignOutOfProvider(provider, state);
   const signOutBlocked = active ? null : providerSignOutBlocked(provider);
   const agentAction = active ? undefined : provider.auth.action;
   const documentationUrl = needsExternalSetup ? provider.setup?.documentationUrl : undefined;
@@ -429,6 +430,8 @@ export function ProviderAccount(props: {
         : runAtomCommand(appAtomRegistry, serverEnvironment.logoutProviderAuth, target),
     );
     if (done && signOutOfAgent) setSignedOutOfAgent(true);
+    const left = done ? providerSignedOutNote(provider) : null;
+    if (left !== null) await showAlert(m(msg("Signed out.")), m(left));
   };
 
   const openAgentPage = async ({ elicitationId, message, url: page }: AcpRegistryUrlAuthAction) => {
@@ -462,6 +465,9 @@ export function ProviderAccount(props: {
     destructive: true,
     disabled,
   }));
+  const switchLabel = keepsAgentSignIns(provider)
+    ? m(msg("Sign in with"))
+    : m(msg("Switch account"));
   const accountItems: EllipsisMenuItem[] = [
     ...removeItems,
     ...(documentationUrl
@@ -470,11 +476,11 @@ export function ProviderAccount(props: {
     ...(!canSignIn
       ? []
       : methods.length > 1
-        ? methodItems(m(msg("Switch account")))
+        ? methodItems(switchLabel)
         : [
             {
               id: "change",
-              title: m(msg("Switch account")),
+              title: switchLabel,
               systemImage: "person.crop.circle",
               disabled,
             },
@@ -552,7 +558,7 @@ export function ProviderAccount(props: {
         );
       }}
     />
-  ) : (signedIn || signOutOfAgent) && !active && accountItems.length > 0 ? (
+  ) : (signedIn || canSignOut) && !active && accountItems.length > 0 ? (
     <EllipsisMenu
       pill
       accessibilityTitle={m(msg`${{ provider: name }} account options`)}
@@ -677,10 +683,12 @@ export function ProviderAccount(props: {
       ) : null}
       {interaction?.type === "terminal"
         ? [
-            <TextBlock
-              key="output"
-              lines={[interaction.output.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")]}
-            />,
+            ...signInTerminalRows(m, {
+              output: interaction.output,
+              disabled,
+              onKey: (data) => void send({ type: "terminal", data }),
+              onOpen: (page) => void openPage(page),
+            }),
             <FieldRow
               key={fieldKey("input")}
               placeholder={m(msg("Terminal response"))}

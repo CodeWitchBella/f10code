@@ -17,7 +17,11 @@ import {
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceMutation,
 } from "@t3tools/contracts/providerInstance";
-import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
+import {
+  isProviderAvailable,
+  type ServerConfig,
+  type ServerProvider,
+} from "@t3tools/contracts/server";
 import {
   DEFAULT_SERVER_SETTINGS,
   disallowedProviderMessage,
@@ -553,6 +557,15 @@ export function providerInstanceFailureText(
     : resolve(msg("The settings update failed."));
 }
 
+/** Whether an instance was removed although the command failed: only its sign-in is still there. */
+export function isRemovedWithoutSignIn(result: AtomCommandResult<unknown, unknown>): boolean {
+  if (result._tag === "Success") return false;
+  const error = squashAtomCommandFailure(result);
+  return (
+    error instanceof Error && "operation" in error && error.operation === "delete-provider-sign-in"
+  );
+}
+
 /** What confirming a delete, or a default instance's reset, asks. */
 export function providerInstanceRemovalPrompt(
   { explicitInstance, driver, isDefault }: ProviderInstanceRow,
@@ -560,7 +573,12 @@ export function providerInstanceRemovalPrompt(
 ): { readonly question: string; readonly consequence: string } {
   const instance = explicitInstance ?? { driver };
   const provider = providerInstanceName(instance);
-  const removed = msg("Its saved settings, including any custom command, will be removed.");
+  const removed =
+    driver === ACP_REGISTRY_DRIVER
+      ? msg(
+          "Its saved settings and its sign-ins on this device will be removed. The companies that gave you the sign-ins aren't told.",
+        )
+      : msg("Its saved settings, including any custom command, will be removed.");
   if (!isDefault) {
     return {
       question: resolve(msg`Remove the ${{ provider }} provider?`),
@@ -603,6 +621,7 @@ export function missingProviderProgram(
 ) {
   if (provider === undefined || provider.installed || provider.driver === "antigravity")
     return null;
+  if (!isProviderAvailable(provider)) return null;
   if (provider.driver === "codex" && readCodexSetupMode(config) === "managed") return null;
   if (readProviderConfigText(config, "serverUrl") !== null) return null;
   const definition = providerClients.get(provider.driver);

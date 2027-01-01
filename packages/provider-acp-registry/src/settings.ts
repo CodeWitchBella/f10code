@@ -52,8 +52,8 @@ export const AcpRegistrySettings = makeProviderSettingsSchema(
         title: "Free models",
         description:
           "Offers OpenCode's models that need no account. Whoever hosts them may use what you send, and they often refuse when they are busy.",
-        // Only OpenCode has them, and the form can't ask which agent this is.
-        providerSettingsForm: { hidden: true },
+        // Only OpenCode has them: `vmSettingsForm` leaves the field to its instances.
+        providerSettingsForm: { control: "switch", signIn: true },
       }),
     ),
     authMethodId: TrimmedString.pipe(

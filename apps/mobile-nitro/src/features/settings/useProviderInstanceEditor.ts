@@ -10,6 +10,7 @@ import {
   buildProviderInstanceOverridePatch,
   canWriteProviderOverride,
   deriveProviderInstanceRows,
+  isRemovedWithoutSignIn,
   planProviderInstanceUpdate,
   providerInstanceFailureText,
   removedInstanceManagedAgent,
@@ -148,13 +149,15 @@ export function useProviderInstanceEditor(
         const error = providerInstanceFailureText(result, m);
         if (error !== null) {
           alert(
-            row.isDefault
-              ? m(msg("Could not reset provider"))
-              : m(msg("Could not remove provider")),
+            isRemovedWithoutSignIn(result)
+              ? m(msg("Provider removed, but its sign-in remains"))
+              : row.isDefault
+                ? m(msg("Could not reset provider"))
+                : m(msg("Could not remove provider")),
             error,
           );
         }
-        return false;
+        return isRemovedWithoutSignIn(result);
       }
       const agentId =
         row.isDefault || row.explicitInstance === undefined

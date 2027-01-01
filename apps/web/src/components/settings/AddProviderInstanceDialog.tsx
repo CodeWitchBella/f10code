@@ -4,6 +4,7 @@ import { acpRegistryAgentConfig } from "@t3tools/client-runtime/acp-agents";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   acpManualProblems,
+  defaultAcpAgentName,
   defaultNewProviderName,
   NEW_PROVIDER_DEFINITIONS,
   newProviderInstance,
@@ -364,14 +365,20 @@ export function AddProviderInstanceDialog({
     choice.kind === "provider"
       ? defaultNewProviderName(driver, taken)
       : choice.kind === "agent"
-        ? choice.agent.name
+        ? defaultAcpAgentName(choice.agent, taken)
         : "";
   const label = draft.label ?? suggestedLabel;
   const instanceId = newProviderInstanceId(
     {
       driver,
       // The suggestion already carries the free number, which the ID would otherwise repeat.
-      label: draft.label ?? (choice.kind === "provider" ? definition.label : suggestedLabel),
+      label:
+        draft.label ??
+        (choice.kind === "provider"
+          ? definition.label
+          : choice.kind === "agent"
+            ? choice.agent.name
+            : suggestedLabel),
       instanceIdOverride: draft.instanceIdOverride,
     },
     taken,

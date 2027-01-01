@@ -42,6 +42,7 @@ import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime
 import {
   buildProviderInstanceOverridePatch,
   canManageProviderAccount,
+  isRemovedWithoutSignIn,
   canWriteProviderOverride,
   classifyProviderEnvironmentAccess,
   deriveProviderInstanceRows,
@@ -568,9 +569,14 @@ export function EnvironmentProviderSettings({
       if (error === null) return;
       toastManager.add({
         type: "error",
-        title: row.isDefault ? gt`Could not reset provider` : gt`Could not remove provider`,
+        title: isRemovedWithoutSignIn(result)
+          ? gt`Provider removed, but its sign-in remains`
+          : row.isDefault
+            ? gt`Could not reset provider`
+            : gt`Could not remove provider`,
         description: error,
       });
+      if (isRemovedWithoutSignIn(result) && readOpenInstance() === instanceId) onOpenInstance(null);
       return;
     }
     const name = providerInstanceName(row.explicitInstance ?? { driver: row.driver });

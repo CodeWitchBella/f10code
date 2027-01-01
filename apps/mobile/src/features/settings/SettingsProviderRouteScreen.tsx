@@ -32,6 +32,7 @@ import {
   isProviderUpdateActive,
 } from "@t3tools/client-runtime/provider-update";
 import { providerPageStatus } from "@t3tools/client-runtime/provider-page-text";
+import { describeInVm, takesVariables } from "@t3tools/client-runtime/vm-providers";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { groupIconColorLabels } from "@t3tools/client-runtime/thread-group-editor";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -261,8 +262,8 @@ function ProviderDetail(props: {
       </ProviderPage>
     );
   }
-  const description = describeProviderInstance(
-    { config: environment.serverConfig, providers, row, projectIds },
+  const description = describeInVm(
+    describeProviderInstance({ config: environment.serverConfig, providers, row, projectIds }, m),
     m,
   );
   const { instance, name, provider } = description;
@@ -510,11 +511,13 @@ function ProviderDetail(props: {
           description={description}
           providers={providers}
         />
-        <ProviderEnvironmentSection
-          description={description}
-          disabled={disabled}
-          onOpenVariable={(variable) => setSheet({ kind: "variable", name: variable })}
-        />
+        {takesVariables(row.driver) ? (
+          <ProviderEnvironmentSection
+            description={description}
+            disabled={disabled}
+            onOpenVariable={(variable) => setSheet({ kind: "variable", name: variable })}
+          />
+        ) : null}
         <View onLayout={({ nativeEvent }) => placeSection("accentColor", nativeEvent.layout.y)}>
           <SettingsSection
             title={gt`Appearance`}

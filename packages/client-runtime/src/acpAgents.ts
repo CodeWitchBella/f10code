@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts/acpRegistry";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
+import { isVmAcpAgent } from "@t3tools/contracts/vm";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -26,12 +27,14 @@ const FIRST_CLASS_AGENT_IDS: ReadonlySet<string> = new Set(
 
 /** Whether T3 Code runs this registry agent as a provider of its own, so the search leaves it out. */
 export const isFirstClassAcpAgent = ({ id }: Pick<AcpRegistrySearchAgent, "id">): boolean =>
-  FIRST_CLASS_AGENT_IDS.has(id);
+  FIRST_CLASS_AGENT_IDS.has(id) && !isVmAcpAgent(id);
 
+/** Whether the agent is added already, so that it can't be added again. */
 export const isConfiguredAcpRegistryAgent = (
   instances: Readonly<Record<string, Pick<ProviderInstanceConfig, "config"> & { driver: string }>>,
   agentId: string,
 ): boolean =>
+  !isVmAcpAgent(agentId) &&
   Object.values(instances).some(
     ({ driver, config }) =>
       driver === ACP_REGISTRY_DRIVER &&

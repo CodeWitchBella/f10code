@@ -428,8 +428,9 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
       const off = yield* snapshotWhen(false);
       assert.deepEqual(on.auth, { status: "unknown", canLogout: true });
       assert.deepEqual(off.auth, on.auth);
-      // Or a refresh would pass it by.
-      assert.isTrue(on.installed);
+      // Or a refresh would pass it by, and clients would offer no sign-out.
+      assert.isTrue(on.installed && off.installed);
+      assert.isTrue(off.setup?.canAuthenticate);
       assert.isFalse(on.supportsVmIsolation);
     }).pipe(onHost),
   );

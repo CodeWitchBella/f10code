@@ -1,4 +1,4 @@
-import type { ServerProvider } from "@t3tools/contracts/server";
+import { isProviderAvailable, type ServerProvider } from "@t3tools/contracts/server";
 import { type M, mSource, msg } from "gt-i18n";
 
 import {
@@ -61,7 +61,10 @@ export function providerPageStatus(
   return {
     dot,
     text,
-    line: provider.installed && said !== null ? firstSentence(said) : null,
+    line:
+      (provider.installed || !isProviderAvailable(provider)) && said !== null
+        ? firstSentence(said)
+        : null,
     full: missing === null ? said : `${missing.title}. ${missing.detail}`.replaceAll("`", ""),
   };
 }
