@@ -125,9 +125,9 @@ Threads can link multiple PRs (even across repos on the same host). A PR the thr
 Without a supported hosting integration, the link is saved but its status cannot be tracked.
 
 - **Agent PR tools**: Agents can [read and open PRs](./vm-threads.md#pull-requests-and-ci) in the thread's repo on github.com using your configured sign-in.
-- **Watch / babysit a PR**: Ask an agent to watch or babysit a PR (or toggle it in **Linked items** / click the eye icon in thread details). The server checks watched PRs every 2 minutes. It also polls running checks every 30 seconds. It wakes the agent when a check fails, when the checks pass or all finish, and when the PR merges or closes, but not for comments, reviews or conflicts.
+- **Watch / babysit a PR**: Ask an agent to watch or babysit a PR (or toggle it in **Linked items** / click the eye icon in thread details). The server checks watched PRs every 2 minutes. It also polls running checks every 30 seconds. It wakes the agent when a check fails or waits for a maintainer's approval, when the checks pass or all finish, when none start, and when the PR merges or closes, but not for comments, reviews or conflicts.
   - Watched threads stay in the **Working** section while checks run (or until merge/close if the agent is waiting to act) and never auto-settle.
-  - Watching stops automatically on merge/close, Stop, settle/archive, or 8 consecutive read failures. Subagents cannot watch PRs—the parent thread watches instead.
+  - Watching stops automatically on merge/close, Stop, settle/archive, 8 consecutive read failures, or after waking the agent 20 times since your last message. A thread can watch five PRs at once. Subagents cannot watch PRs—the parent thread watches instead.
 
 ## GitHub stacks
 

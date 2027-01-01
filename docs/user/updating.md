@@ -31,7 +31,7 @@ Switch each computer where F10 Code runs: for the Flatpak, [install its other br
 
 | Situation                           | Action                                                                                                |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Background service / desktop server | Click **Update server** in **Settings → Environments**.                                               |
+| Background service / desktop server | Click **Update** on the server in **Settings → Environments**.                                        |
 | Installed `t3` CLI                  | Run `t3 update <version>` on the host (then `t3 service restart` if you declined the restart prompt). |
 | Ubuntu (apt)                        | Update with apt, then run `f10 service restart` ([Ubuntu](./install.md#ubuntu)).                      |
 

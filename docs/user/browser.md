@@ -16,7 +16,7 @@ In [VM threads](./vm-threads.md), the only threads F10 Code starts, the browser 
 
 Configure defaults in **Settings → Browser**:
 
-- **Browser profiles**: Maintain separate cookie/storage profiles and set a **Default browser profile**. Desktop users can copy signed-in cookies from Chrome, Firefox, Zen, or Helium ([Import browser sessions](./browser-import.md)).
+- **Browser profiles**: Maintain separate cookie/storage profiles and set a **Default browser profile**.
 - **Viewport, zoom & appearance**: Set **Default browser viewport** (fill, freeform, or phone/tablet presets with portrait/landscape rotation), **Default browser zoom**, and **Default browser appearance** (system/light/dark).
 - **Links & search**: Configure **Open links in** and **Search engine**.
 

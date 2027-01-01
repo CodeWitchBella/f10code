@@ -35,7 +35,7 @@ In the desktop app, open **Settings → Environments → Add environment → SSH
 - **Check the host key**: when settings are copied, the dialog shows the fingerprint of the server's host key. Compare it with the one the server prints for `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`: whoever runs the server you reach gets the settings. The dialog also says whether your computer's `known_hosts` lists that key, lists a different one, or trusts a certificate authority that signed it. It doesn't know about other ways SSH may trust a server, such as `SSHFP` records in DNS or Kerberos (GSSAPI).
 - **You cancelled**: F10 Code waits 10 seconds before it asks again, and longer if you keep cancelling (30 seconds, then 2 minutes). It pairs with one host at a time.
 - **Your SSH config sets `KnownHostsCommand` for the host**: F10 Code can't set up remote access there over SSH, because it needs that option to make sure settings only go to the server you confirmed. Turn remote access on in the host's own settings; pairing over SSH then works.
-- **2FA/Duo hosts**: enable SSH `ControlMaster` in `~/.ssh/config` and open a terminal SSH session first.
+- **2FA/Duo hosts**: if signing in from the app fails, run `f10 pair` on the host in a terminal and add the link it prints.
 - **Environments saved with the old SSH tunnel**: they show **Pair again…**, which pairs them this way and then removes the saved SSH connection. A server the old tunnel started keeps running on the host, and the updated F10 Code can't start until it stops: stop the old F10 server there, or restart that computer. This interrupts work running on that server.
 
 ## Browser on a remote environment

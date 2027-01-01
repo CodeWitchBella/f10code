@@ -1,6 +1,6 @@
 # Visual replies and MCP apps
 
-Agents can render self-contained HTML visuals (charts, diagrams, tables, image collages, mockups) and interactive MCP Apps inline in a thread on web, desktop, and mobile.
+Agents can render self-contained HTML visuals (charts, diagrams, tables, image collages, mockups) inline in a thread on web, desktop, and mobile.
 
 ## Visual replies (HTML renders)
 

@@ -43,6 +43,7 @@ Remap under **Copy Link or Thread** and **Copy Number** in **Settings → Keybin
 ## Hardware keyboards on Android
 
 - `Ctrl+1`–`Ctrl+9` open the first nine visible threads. Hold `Ctrl` to see each thread's number.
+- `Ctrl+Shift+H` cycles the host on a new thread. `Ctrl+Shift+C` copies the thread's pull request link, or a reference to the thread.
 - `Return` sends (`Shift+Return` for a newline; `Ctrl+Return` for opposite follow-up). Change it in **Settings → Keyboard**. The on-screen keyboard's Return always inserts a newline.
 
 ## Edit the configuration file

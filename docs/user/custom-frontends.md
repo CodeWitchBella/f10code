@@ -9,7 +9,7 @@ Try UI changes in your everyday F10 Code window, or use a build of your own fork
 Open **View → Use Custom Frontend…** in the desktop app. Tap **Alt** to show the menu. Paste a development server URL or a build folder path, then choose **Trust and Use**. F10 Code remembers this choice on this device.
 
 - **Live edits** — In a compatible F10 Code checkout, run `vp run dev:web` and paste the **Local** URL. React and CSS changes usually appear without a page reload. Changes outside a component can reload the whole window.
-- **Built files** — Paste the full path to the folder containing `index.html`, such as `~/projects/f10code/apps/web/dist`, or choose **Browse…**. F10 Code watches the folder and reloads when the build changes.
+- **Built files** — Paste the full path to the folder containing `index.html`, such as `~/projects/f10code/apps/web/dist`, or choose **Browse…**. F10 Code watches the folder and reloads when the build changes. The Flatpak sees a folder only after you [let it](./flatpak.md#projects).
 
 Use a checkout compatible with your desktop app and servers. The URL option requires F10 Code’s Vite plugin. For other build tools, use a build folder.
 

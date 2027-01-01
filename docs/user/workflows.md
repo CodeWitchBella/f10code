@@ -12,7 +12,7 @@ Turn on **Settings → Labs → Workflows** on the server that will run them (or
 
 Place `.ts` files in `~/.f10/workflows/` (in the [Flatpak](./flatpak.md), `~/.var/app/app.f10code.F10Code/data/f10/workflows/`), or the path in `T3CODE_WORKFLOWS`. The server watches the folder and hot-reloads valid edits.
 
-- **With an agent**: Ask an agent to write the workflow, then paste it into **Definitions** on the Workflows page, since agents in VMs can't write to this folder. For Claude, first copy the [`t3-workflows` skill](https://github.com/pingdotgg/t3code/blob/main/skills/t3-workflows/SKILL.md) into `~/.claude/skills/` ([Your Claude config](./vm-threads.md#your-claude-config)).
+- **With an agent**: Ask an agent to write the workflow, then paste it into **Definitions** on the Workflows page, since agents in VMs can't write to this folder. For Claude, first copy the [`t3-workflows` skill](https://github.com/CodeWitchBella/f10code/blob/main/skills/t3-workflows/SKILL.md) into `~/.claude/skills/` ([Your Claude config](./vm-threads.md#your-claude-config)).
 - **Directly**: Edit files in that folder or use **Definitions** on the Workflows page (**Open workflows** in the command palette; saving/deleting in the app requires a device that may manage providers).
 
 Example (`~/.f10/workflows/release.ts`):
