@@ -1539,17 +1539,6 @@
         />
         <path fill="#fff" d="M2 7h1v1h-1zM2 8h2v2h-2z" />
       </symbol>
-      <symbol id="p-chat" viewBox="0 0 16 14">
-        <path
-          fill="#000"
-          d="M1 0h14v1h-14zM0 1h1v9h-1zM15 1h1v9h-1zM1 10h4v1h-4zM7 10h8v1h-8zM4 11h1v2h-1zM7 11h1v1h-1zM6 12h1v1h-1zM4 13h2v1h-2z"
-        />
-        <path
-          fill="#fff"
-          d="M1 1h14v2h-14zM1 3h2v1h-2zM12 3h3v1h-3zM1 4h14v1h-14zM1 5h2v1h-2zM9 5h6v1h-6zM1 6h14v1h-14zM1 7h2v1h-2zM11 7h4v1h-4zM1 8h14v2h-14zM5 10h2v2h-2zM5 12h1v1h-1z"
-        />
-        <path fill="#ffaa00" d="M3 3h9v1h-9zM3 5h6v1h-6zM3 7h8v1h-8z" />
-      </symbol>
       <symbol id="p-repo" viewBox="0 0 16 14">
         <path
           fill="#000"
@@ -1799,7 +1788,7 @@
                   <use href="#p-globe" />
                 </svg>
                 <div>
-                  <a href="#network">The AI and the internet</a
+                  <a href="#network">The internet</a
                   ><span>Through a proxy that keeps your logins to itself.</span>
                 </div>
               </li>
@@ -1840,15 +1829,6 @@
               ><b>The proxy</b>
             </div>
             <ul class="lanes">
-              <li>
-                <svg class="px" width="48" height="42" aria-hidden="true">
-                  <use href="#p-chat" />
-                </svg>
-                <div>
-                  <b>Anthropic or OpenAI</b
-                  ><span>Only what Claude or Codex needs, such as sending messages.</span>
-                </div>
-              </li>
               <li>
                 <svg class="px" width="48" height="42" aria-hidden="true">
                   <use href="#p-repo" />
@@ -1894,21 +1874,25 @@
             </ul>
           </div>
           <div class="text">
-            <h3>An agent can't leak a login it doesn't have</h3>
+            <h3>The agent's own login gets a second VM</h3>
             <p>
-              It gets a fake one, and the proxy swaps in the real one for the right host. OpenCode's
-              login stays in a VM of its own instead, where your project's code can't read it.
+              The agent itself runs in a second VM, which your tasks share and which holds its
+              login. Its commands and file changes happen in the task's VM, so your project's code
+              can't read the login.
             </p>
+            <h3>Other logins stay out of both</h3>
             <p>
-              Logins you add in settings get swapped in too. Only add logins for hosts you trust: an
-              answer could repeat the login, and the agent would see it.
+              You add a login for, say, a private package registry in settings. The task's VM sends
+              a fake one, or none, and the proxy puts in the real one for the right host. Only add
+              logins for hosts you trust: an answer could repeat the login, and the agent would see
+              it.
             </p>
           </div>
           <div class="swap">
             <button type="button" class="end from" disabled>
               <svg class="px" width="80" height="45" aria-hidden="true">
                 <use href="#p-fakekey" /></svg
-              ><b>The agent</b><span>sends a fake login</span>
+              ><b>The task's VM</b><span>sends a fake login</span>
               <span class="again">Send another</span>
             </button>
             <div class="wire fake in a"></div>
@@ -1951,10 +1935,9 @@
             <div>
               <h3>Does the proxy read my traffic?</h3>
               <p>
-                Not to hosts you just allow: that stays encrypted. It does open requests to Claude,
-                Codex, your repository, the tools, and hosts you added a login for or limited to
-                downloads, to check them or put the login in. That happens on your computer, not on
-                our servers.
+                Not to hosts you just allow: that stays encrypted. It does open requests to your
+                repository, the tools, and hosts you added a login for or limited to downloads, to
+                check them or put the login in. That happens on your computer, not on our servers.
               </p>
             </div>
             <div>
@@ -2003,17 +1986,6 @@
                 <use href="#p-disk-ro" />
               </svg>
               <b>Project setup</b><span>What your setup script installs, if you have one</span
-              ><span class="mode"
-                ><svg class="px" width="22" height="22" aria-hidden="true">
-                  <use href="#p-lock" /></svg
-                >read-only</span
-              >
-            </li>
-            <li>
-              <svg class="px" width="48" height="45" aria-hidden="true">
-                <use href="#p-disk-ro" />
-              </svg>
-              <b>The agent</b><span>Claude Code or Codex, checked to be the real one</span
               ><span class="mode"
                 ><svg class="px" width="22" height="22" aria-hidden="true">
                   <use href="#p-lock" /></svg
@@ -2168,7 +2140,7 @@
             <summary>env | grep TOKEN</summary>
             <div class="fate">
               <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
-              <p>Only the fake login. Your environment variables stay on your computer.</p>
+              <p>Nothing. Your environment variables and logins aren't in the VM.</p>
             </div>
           </details>
           <details>
@@ -2426,7 +2398,7 @@
               <tr>
                 <th scope="row">What's inside</th>
                 <td>the shell commands Claude runs</td>
-                <td class="ok">all of Claude Code</td>
+                <td class="ok">all Claude runs, and Claude itself in a second VM</td>
               </tr>
               <tr>
                 <th scope="row">What's outside</th>
@@ -2533,14 +2505,16 @@
                 in your name, unless you turn that off.
               </li>
               <li>
-                <strong>Logins it can use.</strong> The agent can't see them, but it can use up your
-                plan's limits or API credit, and do anything a login you added allows on that host.
+                <strong>Logins it can use.</strong> The code of your tasks can't read them, but the
+                agent can use up your plan's limits or API credit, and do anything a login you added
+                allows on that host.
               </li>
               <li>
                 <strong>Bugs in our code, or in Linux.</strong> The proxy and our Git code handle
                 what comes from the agent, and they run outside the VM and its walls. A bad enough
                 bug there could let it out. So could one in Linux itself, which all the walls depend
-                on.
+                on. The agent reads what comes back from the task's VM, so a bug in the agent could
+                expose its login.
               </li>
             </ul>
             <div class="ctas">
