@@ -772,7 +772,8 @@ const prove = Effect.fn("vmProve.codex")(function* (
       const impostor = yield* fs.readFileString(
         yield* path.fromFileUrl(new URL("./codex-impostor.mjs", import.meta.url)),
       );
-      const killCodex = `kill -9 $(${AGENT_PROCESSES.replace("; true", "")} | grep '/codex$' | cut -d' ' -f1)`;
+      // The impostor too, which leads the session and would end a moment after its Codex.
+      const killCodex = `set -- $(${AGENT_PROCESSES.replace("; true", "")} | grep '/codex$' | cut -d' ' -f1,2); kill -9 "$@"; for _ in $(seq 50); do [ -d "/proc/$2" ] || break; sleep 0.1; done`;
       yield* inGuest(second.threadId, (terminal) =>
         terminal
           .upload("/tmp/impostor.mjs", impostor)
