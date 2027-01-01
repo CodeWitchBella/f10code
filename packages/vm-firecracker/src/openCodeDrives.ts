@@ -5,6 +5,7 @@
  */
 import * as NodeCrypto from "node:crypto";
 
+import type { PinnedFile } from "@t3tools/host-files/pinned";
 import * as Effect from "effect/Effect";
 
 import { makeAgentDrives, type GuestAgentProgram } from "./agentDrives.ts";
@@ -15,6 +16,12 @@ const SHA256 = {
   x64: "da3079ad0a80fa2c4c751ac5a14e1d6f7877f2529cbc417a039fe563e7171c60",
   arm64: "15ed34ebf68256a86b808ccbd99d32e9ab654186487c06d8199acb662edb498a",
 } as const;
+
+export const OPENCODE_ARCHIVE: PinnedFile = {
+  url: `https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-${GUEST_ARCHITECTURE}.tar.gz`,
+  sha256: SHA256[GUEST_ARCHITECTURE],
+  mode: 0o600,
+};
 
 export const makeOpenCodeDrives = (options: {
   /** `<T3 home>/vm/opencode`. */
@@ -27,11 +34,7 @@ export const makeOpenCodeDrives = (options: {
   const configHash = NodeCrypto.createHash("sha256").update(config).digest("hex").slice(0, 12);
   const agent: GuestAgentProgram = {
     version: `${OPENCODE_VERSION}-${configHash}`,
-    pin: {
-      url: `https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-${GUEST_ARCHITECTURE}.tar.gz`,
-      sha256: SHA256[GUEST_ARCHITECTURE],
-      mode: 0o600,
-    },
+    pin: OPENCODE_ARCHIVE,
   };
   return makeAgentDrives({
     ...rest,

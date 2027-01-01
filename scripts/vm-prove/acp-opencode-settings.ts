@@ -5,6 +5,8 @@
  */
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
+import { ensurePinnedFile } from "@t3tools/host-files/pinned";
+import { OPENCODE_ARCHIVE } from "@t3tools/vm-firecracker/opencode";
 import { loginVmId } from "@t3tools/vm-firecracker/runtime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -141,6 +143,12 @@ const setUp = Effect.fn("vmProve.setUpOpenCodeSettings")(function* (
 
   const downloads = path.join(temp, "downloads");
   yield* fs.makeDirectory(downloads);
+  // What servers then download: a fault of the network in here is tried again, and one in a check isn't.
+  yield* ensurePinnedFile(
+    path.join(downloads, "opencode.tar.gz"),
+    OPENCODE_ARCHIVE,
+    () => Effect.void,
+  ).pipe(Effect.provide([FetchHttpClient.layer, NodeCrypto.layer]));
   const download = (mode: string) => fs.writeFileString(path.join(downloads, "mode"), mode);
   const bin = path.join(temp, "bin");
   const trapped = path.join(temp, "trapped");
