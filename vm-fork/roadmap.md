@@ -76,6 +76,9 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
 - **Named access presets** for VM threads, like the environments in Claude Code's cloud, on top of
   project defaults and per-thread changes.
 
+- **Try a message again when its VM has just died.** Sent within a moment of the VM's end, it still takes that VM
+  for a running one and fails with "The VM's guest agent could not be reached". The next message works. Seen once, in a
+  proof on a busy computer (2027-01-01).
 - **Give a running VM more memory.** A new **Memory** setting counts only from the VM's next start.
   Firecracker's `/hotplug/memory` grew a test VM from 1 to 33 GiB with today's guest kernel, in seconds
   (2027-01-01). To find out first: hibernation and restore, and arm64. The most it can grow to is set at
