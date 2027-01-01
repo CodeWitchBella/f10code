@@ -1360,7 +1360,7 @@ sends logins to another address. Run it after changing Codex's drive, route, log
 told, in the thread's VM and in a login VM ([`acp-login.ts`](../../scripts/vm-prove/acp-login.ts)), all run by the guest's `node`. Its part
 [`acp-opencode.ts`](../../scripts/vm-prove/acp-opencode.ts) runs the real OpenCode with a scripted model that asks for every built-in tool. [`acp-opencode-threads.ts`](../../scripts/vm-prove/acp-opencode-threads.ts) has its threads stop, crash, delegate, renew a sign-in and go. They need no login. What upstream's ACP code does on the host is also checked without a VM, by
 [`AcpVm.test.ts`](../../apps/server/src/orchestration-v2/Adapters/AcpVm.test.ts). Run both after changing `AcpVm*.ts` or how a persistent process
-runs.
+runs. Each nightly must pass every part except `opencode-many`, which needs more memory than a runner has.
 
 For a free turn in a VM, dev servers have the `vmReplay` provider instance
 ([replay.ts](../../apps/server/scripts/vm-replay/replay.ts)): the guest is unchanged, and the proxy's
