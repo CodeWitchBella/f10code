@@ -394,6 +394,13 @@ export const proveLogin = Effect.fn("vmProve.acpLogin")(function* (
       Effect.catchCause(() => Effect.succeed("refused")),
       Effect.timeoutOrElse({ duration: "1 minute", orElse: () => Effect.succeed("no answer") }),
     );
+  // An idle login VM stops by itself, so a turn runs there until all was tried.
+  const waitFor = (file: string) =>
+    `for _ in $(seq 600); do [ -e ${file} ] && break; sleep 0.2; done`;
+  const held = yield* Effect.forkChild(
+    self(b, `cat ${BOOT_ID}; echo > /tmp/acp-held; ${waitFor("/tmp/acp-tried")}; cat ${BOOT_ID}`),
+  );
+  const heldBoot = (yield* self(a, `${waitFor("/tmp/acp-held")}; cat ${BOOT_ID}`)).output;
   const attempts = {
     terminal: yield* outcome(
       inWorkVm(asThread, (terminal) => terminal.shell(`cat ${BOOT_ID}`, "a login VM's shell")),
@@ -421,18 +428,23 @@ export const proveLogin = Effect.fn("vmProve.acpLogin")(function* (
     stop: yield* outcome(client["threads.stopVm"]({ threadId: asThread })),
     delete: yield* outcome(client["threads.deleteVm"]({ threadId: asThread })),
   };
-  const untouched = yield* self(a, `cat ${BOOT_ID}`);
+  const untouched = yield* self(a, `cat ${BOOT_ID}; echo > /tmp/acp-tried`);
+  const heldBoots = (yield* Fiber.join(held)).output;
+  const asBefore =
+    heldBoot.length === 36 &&
+    untouched.output === heldBoot &&
+    heldBoots === `${heldBoot}\n${heldBoot}`;
   push(
     "A thread with the login VM's id gets no shell there, and can't stop or delete it",
     attempts.terminal === "refused" &&
       attempts.turn.includes("can't have this id") &&
       attempts.terminalAgain === "refused" &&
-      untouched.output === loginBoot,
+      asBefore,
     `${Object.entries(attempts)
       .map(([what, result]) => `${what}: ${result}`)
       .join(
         ", ",
-      )}; the VM afterwards: ${untouched.output === loginBoot ? "as before" : untouched.output}`,
+      )}; the VM: ${asBefore ? "as before" : `${heldBoot}, then ${untouched.output}; a turn there: ${heldBoots}`}`,
   );
 
   yield* Console.log("Sleeping...");
@@ -478,10 +490,10 @@ export const proveLogin = Effect.fn("vmProve.acpLogin")(function* (
     loginGone &&
       snapshots.length === 0 &&
       wokenBoot.output.length === 36 &&
-      wokenBoot.output !== loginBoot &&
+      wokenBoot.output !== heldBoot &&
       said(woken).session === before.session &&
       said(woken).prompt === before.prompt + 2,
-    `stopped: ${loginGone}; left: ${snapshots.join(", ") || "no snapshot"}; boots: ${loginBoot}, ${wokenBoot.output}; prompt ${before.prompt}, then ${said(woken).prompt}`,
+    `stopped: ${loginGone}; left: ${snapshots.join(", ") || "no snapshot"}; boots: ${heldBoot}, ${wokenBoot.output}; prompt ${before.prompt}, then ${said(woken).prompt}`,
   );
   const nekotLive = yield* tokenOf(a);
   const askWith = (nekot: string) => `${tokenFrom(nekot)}; ask work`;
