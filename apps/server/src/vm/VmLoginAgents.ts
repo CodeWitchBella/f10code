@@ -36,6 +36,8 @@ export interface VmLoginRecipe {
   readonly neverRan?: (answer: string) => boolean;
   /** Its commands that end with their turn. All others are refused; without it, none is. */
   readonly commands?: ReadonlySet<string>;
+  /** The mode of a new session, which one that is opened again goes back to. */
+  readonly defaultMode?: string;
   /** An error of the agent's in words for its user, where its own don't do. */
   readonly explain?: (error: {
     readonly code: unknown;

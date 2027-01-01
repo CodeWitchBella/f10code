@@ -20,6 +20,8 @@ const rule = (effect: "allow" | "deny", action: string, resource = "*") => ({
 // OpenCode names a server's tools `<server>_<tool>`. The last rule that fits decides.
 const TOOLS = [`${WORK_SERVER}_*`, `${T3_SERVER}_*`, `${USER_SERVER}*`];
 const permissions = [rule("deny", "*"), ...TOOLS.map((tool) => rule("allow", tool))];
+/** A plan changes no files with these, as with OpenCode's own. A command still can. */
+const CHANGES_FILES = ["write", "edit"].map((tool) => `${WORK_SERVER}_${tool}`);
 
 const CONFIG = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))({
   update: "disable",
@@ -34,7 +36,7 @@ const CONFIG = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))({
   default_agent: "build",
   agents: {
     build: { permissions },
-    plan: { permissions },
+    plan: { permissions: [...permissions, ...CHANGES_FILES.map((tool) => rule("deny", tool))] },
     // T3 Code makes its own titles, and this would ask another model than the thread's.
     title: { disabled: true },
   },
@@ -172,6 +174,7 @@ export const openCodeRecipe = {
   toolOf,
   neverRan: (answer) => NO_SUCH_TOOL.test(answer),
   commands: new Set(["compact"]),
+  defaultMode: "build",
   explain,
   notice,
 } satisfies Omit<VmLoginRecipe, "drive" | "hosts">;

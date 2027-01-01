@@ -114,6 +114,7 @@ interface AcpVmWireOptions {
     /** What the project tells agents, from its files in the thread's VM. */
     readonly projectInstructions: Effect.Effect<string>;
     readonly commands: VmLoginRecipe["commands"];
+    readonly defaultMode: VmLoginRecipe["defaultMode"];
     readonly explain: VmLoginRecipe["explain"];
     readonly notice: VmLoginRecipe["notice"];
     /** Before the client learns that a prompt was answered. */
@@ -248,6 +249,23 @@ const agentError = (error: unknown, explain?: VmLoginRecipe["explain"]) => {
   };
 };
 
+/** What an opened session says of its mode, in both places that ACP has for it. */
+const inMode = (opened: object, mode: string) => ({
+  ...opened,
+  ...("modes" in opened && Predicate.isObject(opened.modes)
+    ? { modes: { ...opened.modes, currentModeId: mode } }
+    : {}),
+  ...("configOptions" in opened && Array.isArray(opened.configOptions)
+    ? {
+        configOptions: opened.configOptions.map((option) =>
+          Predicate.hasProperty(option, "category") && option.category === "mode"
+            ? { ...option, currentValue: mode }
+            : option,
+        ),
+      }
+    : {}),
+});
+
 const ownerOf = (threadId: string) => `${encodeURIComponent(threadId)}/`;
 
 type Ids = readonly [value: unknown, ...keys: ReadonlyArray<string>];
@@ -376,8 +394,12 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
   const calls = options.login?.calls;
   /** The agent's requests that the user hasn't answered. */
   const questions = new Set<string>();
+  /** Opened sessions that the client hears of once their mode is set, by the request that sets it. */
+  const settingMode = new Map<string, { readonly done: string; readonly failed: string }>();
   let takesHttp = false;
   let prompted = false;
+  /** The agent's own id of the session that was asked for last, if it isn't a new one. */
+  let opening: string | undefined;
   /** The servers its session was opened with. */
   let loaded: string | undefined;
   let sharedUpdates = 0;
@@ -415,6 +437,10 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
     }
     if (OPENS_SESSION.has(method)) {
       const { sessionId } = params as Record<string, unknown>;
+      opening =
+        method === "session/load" || method === "session/resume"
+          ? String(picked.sessionId)
+          : undefined;
       hostIds.opening(method === "session/fork" ? undefined : sessionId);
       const servers = takesHttp ? yield* options.mcpServers : [];
       loaded = serverNames(servers);
@@ -502,6 +528,11 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
         return yield* protocolError("The agent in this VM sent a message with an invalid id.");
       }
       if (typeof method !== "string") {
+        const modeSet = settingMode.get(String(id));
+        if (modeSet !== undefined) {
+          settingMode.delete(String(id));
+          return { on: error == null ? modeSet.done : modeSet.failed };
+        }
         const request = asked.get(String(id));
         if (request === undefined) return NOTHING;
         asked.delete(String(id));
@@ -517,12 +548,27 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
         if (request === "initialize") takesHttp = takesHttpMcp(result);
         if (error != null)
           return { on: message({ id, error: agentError(error, options.login?.explain) }) };
-        return {
-          on: message({
-            id,
-            result: OPENS_SESSION.has(request) ? hostIds.opened(result) : result,
-          }),
-        };
+        if (!OPENS_SESSION.has(request)) return { on: message({ id, result }) };
+        const answer = (opened: unknown) => message({ id, result: hostIds.opened(opened) });
+        const mode = options.login?.defaultMode;
+        if (
+          mode !== undefined &&
+          opening !== undefined &&
+          Predicate.hasProperty(result, "modes") &&
+          Predicate.hasProperty(result.modes, "currentModeId") &&
+          result.modes.currentModeId !== mode
+        ) {
+          // The client only knows which mode to go back to in the process that it left it in, and
+          // sets the thread's own after this.
+          const setMode = `t3-mode-${String(id)}`;
+          settingMode.set(setMode, {
+            done: answer(inMode(result, mode)),
+            failed: answer(result),
+          });
+          const params = { sessionId: opening, modeId: mode };
+          return { back: message({ id: setMode, method: "session/set_mode", params }) };
+        }
+        return { on: answer(result) };
       }
       if (id !== undefined && id !== null) {
         const key = String(id);
