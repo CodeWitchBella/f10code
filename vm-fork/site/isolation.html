@@ -1766,7 +1766,7 @@
                   <use href="#p-globe" />
                 </svg>
                 <div>
-                  <a href="#network">Claude and the internet</a
+                  <a href="#network">The AI and the internet</a
                   ><span>Through a proxy that keeps your logins to itself.</span>
                 </div>
               </li>
@@ -1812,7 +1812,10 @@
                 <svg class="px" width="48" height="42" aria-hidden="true">
                   <use href="#p-chat" />
                 </svg>
-                <div><b>Claude</b><span>Only sending messages and counting tokens.</span></div>
+                <div>
+                  <b>Anthropic or OpenAI</b
+                  ><span>Only what Claude or Codex needs, such as sending messages.</span>
+                </div>
               </li>
               <li>
                 <svg class="px" width="48" height="42" aria-hidden="true">
@@ -1862,7 +1865,9 @@
             <h3>An agent can't leak a login it doesn't have</h3>
             <p>
               With a real one, it could send it to the wrong host or commit it in a file. So it gets
-              a fake one, and the proxy swaps in the real one on the way to the right host.
+              a fake one, and the proxy swaps in the real one on the way to the right host. OpenCode
+              can't work that way, so it keeps its login in a VM of its own, which the code of your
+              tasks can't read.
             </p>
             <p>
               Logins you add in settings work the same way. Only add them for hosts you trust: a
@@ -1917,9 +1922,9 @@
               <h3>Does the proxy read my traffic?</h3>
               <p>
                 The proxy runs on your computer, not on our servers. It can't read traffic to hosts
-                you just allow, because that stays encrypted. It does open requests to Claude, your
-                repository and the tools, and to hosts you added a login for or set to download
-                only, because it has to check them or put the login in.
+                you just allow, because that stays encrypted. It does open requests to Anthropic and
+                OpenAI, your repository and the tools, and to hosts you added a login for or set to
+                download only, because it has to check them or put the login in.
               </p>
             </div>
             <div>
@@ -1981,7 +1986,7 @@
               <svg class="px" width="48" height="45" aria-hidden="true">
                 <use href="#p-disk-ro" />
               </svg>
-              <b>Claude Code</b><span>Checked to be the real one from Anthropic</span
+              <b>The agent</b><span>Claude Code or Codex, checked to be the real one</span
               ><span class="mode"
                 ><svg class="px" width="22" height="22" aria-hidden="true">
                   <use href="#p-lock" /></svg
@@ -1994,7 +1999,8 @@
               </svg>
               <b>Your Claude config</b
               ><span
-                >CLAUDE.md, skills and plugins, but never settings.json. You can turn this off</span
+                >With Claude: CLAUDE.md, skills and plugins, but never settings.json. You can turn
+                this off</span
               ><span class="mode"
                 ><svg class="px" width="22" height="22" aria-hidden="true">
                   <use href="#p-lock" /></svg
@@ -2034,11 +2040,10 @@
             <div>
               <h3>Setup runs in a VM too</h3>
               <p>
-                Your setup script runs in a VM of its own. A branch that changes the script gets its
-                own setup, so other branches don't get the change. The default branch is the
-                exception: its script sets up most later VMs, so review changes to it. Nightly
-                already differs: a setup there sees only the files it names, and branches with the
-                same commands, files and access share one.
+                Your setup script runs in a VM of its own and sees only the files it names. Branches
+                share the result while the commands, those files and the network access are the
+                same, so a branch that changes the script gets its own. What it downloads isn't
+                compared, so use exact versions.
               </p>
             </div>
           </div>
@@ -2453,8 +2458,8 @@
             <p>
               That one does use VMs, and keeps your GitHub login outside them. It showed us this
               could be done, and inspired what we built. But we want to choose the computer our
-              agents run on, and to have the same walls around every agent. Only Claude works in F10
-              Code today.
+              agents run on, and to have the same walls around every agent. Claude, Codex and
+              OpenCode work in F10 Code today.
             </p>
             <p>
               We checked this comparison in December 2026, against Anthropic's docs and version
@@ -2485,6 +2490,10 @@
                 and the agent can use all their tools.
               </li>
               <li>
+                <strong>Web search.</strong> Claude's runs at Anthropic and Codex's at OpenAI, so
+                your allowlist doesn't limit what they ask or find.
+              </li>
+              <li>
                 <strong>Pages it shows you.</strong> When the agent makes a chart, or you open a
                 server in the VM, a browser on your computer draws the page, in Chromium's own
                 sandbox and with only the hosts you allowed, except download-only ones. Firefox and
@@ -2499,7 +2508,7 @@
               </li>
               <li>
                 <strong>Logins it can use.</strong> The agent can't see them, but it can use up your
-                Claude limits or API credit, and do anything a login you added allows on that host.
+                plan's limits or API credit, and do anything a login you added allows on that host.
               </li>
               <li>
                 <strong>Bugs in our code, or in Linux.</strong> The proxy and our Git code handle

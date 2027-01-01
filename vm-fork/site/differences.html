@@ -854,7 +854,7 @@
                 F10 Code is a soft fork of <a href="https://t3.codes">T3 Code</a>. Most of the app
                 is their work, and it's good. This is what we do differently, and what you give up.
               </p>
-              <p class="date">Compared with T3 Code v0.1.17 on 24 December 2026</p>
+              <p class="date">Compared with T3 Code v0.1.18 on 2 January 2027</p>
             </div>
             <div class="diff" role="group" aria-label="The differences in short">
               <p class="cmd">$ diff t3code f10code</p>
@@ -920,7 +920,7 @@
               <p>
                 Agents run directly on your computer. By default they have
                 <a
-                  href="https://github.com/pingdotgg/t3code/blob/v0.1.17/docs/user/permission-modes.md"
+                  href="https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/permission-modes.md"
                   >full access</a
                 >, and you can make them ask first.
               </p>
@@ -966,7 +966,7 @@
               We keep them, and every run works in a VM. In T3 Code's desktop app, scheduled runs
               get
               <a
-                href="https://github.com/pingdotgg/t3code/blob/v0.1.17/apps/web/src/components/settings/ScheduledTasksSettings.tsx#L237"
+                href="https://github.com/pingdotgg/t3code/blob/v0.1.18/apps/web/src/components/settings/ScheduledTasksSettings.tsx#L252"
                 >full access</a
               >
               to your computer while you're away, and the form has no setting to lower that. Not
@@ -1029,7 +1029,7 @@
                 everything you can do. That's on purpose: it runs agents and terminals for you.
                 Their security policy says so:
                 <a
-                  href="https://github.com/pingdotgg/t3code/blob/v0.1.17/SECURITY.md#the-model-in-one-paragraph"
+                  href="https://github.com/pingdotgg/t3code/blob/v0.1.18/SECURITY.md#the-model-in-one-paragraph"
                   >“It is not a sandbox.”</a
                 >
               </p>
@@ -1049,9 +1049,9 @@
           <div class="door">
             <h3>Only installing the server?</h3>
             <p>
-              No sandbox there yet: it can read and change your files, like T3 Code's. We're
-              thinking about how to fix that, but haven't got to it. Strangers still only get as far
-              as the bouncer, a small program
+              Not a full sandbox yet: it has a network of its own, but it can read and change your
+              files, like T3 Code's. We're thinking about how to fix that, but haven't got to it.
+              Strangers still only get as far as the bouncer, a small program
               <a
                 href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/install.md#what-the-linux-servers-fence-changes"
                 >walled off from the server</a
@@ -1085,7 +1085,7 @@
           <p class="lede">
             Downloading an update in the background is fine. Running it while nobody's looking is
             not. Say a new version comes out while you're at lunch, and the app runs as a background
-            service:
+            service on a computer that's always on:
           </p>
           <div class="two">
             <div>
@@ -1097,18 +1097,19 @@
                 <li class="wait"><time>14:00</time><span>you're back: switch to it?</span></li>
               </ol>
               <p>
-                The background service checks every hour, and
+                On a computer that's always on, the background service checks every hour, and
                 <a
-                  href="https://github.com/pingdotgg/t3code/blob/v0.1.17/apps/server/src/cloud/selfUpdate.ts#L307-L343"
+                  href="https://github.com/pingdotgg/t3code/blob/v0.1.18/apps/server/src/cloud/selfUpdate.ts#L314-L360"
                   >runs what it downloaded</a
                 >
                 to see if it would work with your database. That's a short test, but it's new code
                 running on your computer before you agreed to it.
               </p>
               <p>
-                The desktop app only downloads. Newer nightlies do all this
-                <a href="https://github.com/pingdotgg/t3code/commit/26b9b32b129"
-                  >only on machines that are always on</a
+                The desktop app only downloads. On other computers, such as laptops, both
+                <a
+                  href="https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/updating.md#update-everything-at-once"
+                  >wait until you ask</a
                 >.
               </p>
             </div>
@@ -1120,8 +1121,9 @@
                 <li class="wait"><time>14:00</time><span>you're back: update?</span></li>
               </ol>
               <p>
-                The background service checks every hour and downloads too. But nothing in the new
-                version runs, not even as a test, until you ask for the update.
+                On a computer that's always on, our background service checks every hour and
+                downloads too, unless you installed it with apt. But nothing in the new version
+                runs, not even as a test, until you ask for the update.
               </p>
               <p>
                 The desktop app only tells you there's a new version, and downloads it when you
@@ -1140,7 +1142,7 @@
               <p>Not fewer. None. <a href="/legal">What our servers can see</a>.</p>
               <p>
                 T3 Code
-                <a href="https://github.com/pingdotgg/t3code/blob/v0.1.17/docs/user/telemetry.md"
+                <a href="https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/telemetry.md"
                   >sends them</a
                 >
                 unless you turn them off, such as which model you used and how many tokens. They
@@ -1162,11 +1164,11 @@
           <p class="lede">
             Goes
             <a
-              href="https://github.com/pingdotgg/t3code/blob/v0.1.17/docs/user/faq.md#does-my-code-go-to-t3-servers"
+              href="https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/faq.md#does-my-code-go-to-t3-servers"
               >through a Cloudflare tunnel</a
             >,
             <a
-              href="https://github.com/pingdotgg/t3code/blob/v0.1.17/docs/internals/06_t3-connect.md"
+              href="https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/internals/06_t3-connect.md"
               >encrypted hop by hop</a
             >. T3 Code can also connect without it, for example over Tailscale.
           </p>
@@ -1199,7 +1201,7 @@
             </li>
             <li>
               <h3>Your subscription</h3>
-              <p>Use the Claude plan you already pay for. We don't resell tokens.</p>
+              <p>Use the Claude or ChatGPT plan you already pay for. We don't resell tokens.</p>
             </li>
             <li>
               <h3>Open source</h3>
@@ -1251,12 +1253,13 @@
               </div>
             </dl>
             <p>
-              Our web app only works with our ntfy. With another one, use the desktop app or host
-              the web app too.
+              Our web app only works with our ntfy. With another one, use the desktop or Android
+              app, or host the web app too.
             </p>
             <p>
               Two things still come from elsewhere: downloads, such as updates and the VM image,
-              come from us, and Claude runs at Anthropic.
+              come from us or from whoever makes them, and the models run at Anthropic, OpenAI or
+              whoever you chose.
             </p>
           </div>
         </div>
@@ -1269,9 +1272,11 @@
             <ul class="checks">
               <li>
                 <strong>Other agents.</strong> T3 Code runs
-                <a href="https://github.com/pingdotgg/t3code/blob/v0.1.17/README.md"
-                  >Codex, OpenCode and many more</a
-                >. We only run Claude Code for now, and plan to add others once it's rock solid.
+                <a href="https://github.com/pingdotgg/t3code/blob/v0.1.18/README.md"
+                  >Grok Build, Antigravity, GitHub Copilot and many more</a
+                >. We run Claude, Codex and OpenCode, and add others one at a time.
+                <!-- Remove when Stable has them: after f10-promote puts out 0.1.18-f10.142 or later -->
+                Codex and OpenCode are on Nightly now, and reach Stable about a week later.
               </li>
               <li>
                 <strong>macOS or Windows apps.</strong> Agents need a Linux machine, but you can use

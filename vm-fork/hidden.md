@@ -4,21 +4,25 @@ What F10 Code hides or drops from T3 Code because it does nothing, or misleads, 
 could bring back. Started on 2026-12-26 and not complete: more was hidden before that. Add to it when you hide
 something else.
 
-The code behind each entry is still there; **Where** names the condition that hides it.
+The code behind most entries is still there; **Where** names the condition that hides it, or says what was
+deleted and has to come back from upstream.
 
 ## Commit, push, pull and pull request buttons on a new thread
 
-- **What:** Git actions in the thread details of a thread that hasn't started, on web and desktop, also
-  for each of the project's repositories. That includes **Pull** and **Publish repository**. **Initialize Git** stays,
-  since a VM needs a repository.
+- **What:** Git actions of a thread that hasn't started. On web and desktop they were in the thread details, also
+  for each of the project's repositories, **Pull** and **Publish repository** included. **Initialize Git** stays,
+  since a VM needs a repository. In both mobile apps they were one quick action in the new thread's Git menu, whichever
+  of commit, push, pull and pull request fit, under the folder's branch and status. `apps/mobile` keeps that menu with only the branch
+  and the entries that wait for the first message; `apps/mobile-nitro` has none.
 - **Why:** they act on the project folder, while the thread's VM works on its own copy of the branch.
 - **To bring it back:** make them act on the VM's copy, or present them as the project's and not the
   thread's. Then un-skip the scenarios whose skip reason names the folder's commit and push.
 - **Meanwhile:** creating a new project can still publish it. Publish an existing folder without a remote
   from a terminal (`gh repo create`), and pull there too. If publishing is missed, project settings suit
   it better than a thread, since it's done once per project.
-- **Where:** `offersFolderCommits` in `apps/web/src/components/chat/ThreadDetailsPanel.tsx`. The mobile
-  apps never had these buttons on a new thread.
+- **Where:** `offersFolderCommits` in `apps/web/src/components/chat/ThreadDetailsPanel.tsx`. In `apps/mobile`,
+  `offersGit` in `ThreadGitControls.tsx`, which `DraftThreadHeader.tsx` turns off; its Git status and actions have to come
+  back from upstream. In `apps/mobile-nitro`, `useDraftGitMenu.ts` was deleted and has to come back too.
 
 ## The project folder's changes on a new thread
 
@@ -30,8 +34,8 @@ The code behind each entry is still there; **Where** names the condition that hi
   turns for a draft, so give it the folder again too. Then un-skip
   the scenario whose skip reason names the folder's changes.
 - **Where:** `offersFolderChanges` in `apps/web/src/components/chat/ThreadDetailsPanel.tsx` and
-  `diffAvailable` in `apps/web/src/components/ChatView.tsx`. The mobile apps never had this on a new
-  thread.
+  `diffAvailable` in `apps/web/src/components/ChatView.tsx`. The mobile apps never had the diff on a new
+  thread. Their count of changed files went with the Git menu's status above.
 
 ## Files before the VM has the branch
 
@@ -44,14 +48,18 @@ The code behind each entry is still there; **Where** names the condition that hi
   which `VmThreadWorkspace` sets on the server. A thread that hasn't started has no VM to ask: `filesHidden` in
   `apps/web/src/components/ChatView.tsx` and `useActiveProjectTarget.ts` cover it.
 
-## The browser in a new thread
+## The browser in a new thread, and F10 Code as the default browser
 
-- **What:** a thread without a first message has no browser panel, so links opened with the desktop app as the default
-  browser (macOS) no longer get a new thread with a browser.
+- **What:** a thread without a first message has no browser panel. T3 Code's macOS app can also be the default browser,
+  which opens each link in a new thread with a browser. F10 Code can't be chosen as one, and
+  `docs/user/default-browser.md` is deleted.
 - **Why:** the thread becomes a VM thread, and a tab opened before would keep the host's browser and `localhost`.
-- **To bring it back:** a browser for the web outside of any thread, or a VM that starts before the first message.
+  F10 Code has no macOS app, and its Flatpak registers only its own links.
+- **To bring it back:** a browser for the web outside of any thread, or a VM that starts before the first message. For the
+  default browser, also register http and https in the Flatpak's desktop file, and restore the page from upstream.
 - **Where:** `isUnstartedThread` in `apps/web/src/state/vmThread.ts`, and `unstarted` in
-  `apps/server/src/preview/Manager.ts`, which refuses it whatever a client asks.
+  `apps/server/src/preview/Manager.ts`, which refuses it whatever a client asks. The links are `MimeType` in
+  `scripts/f10-flatpak.sh`; upstream's macOS registration is still in `scripts/build-desktop-artifact.ts`.
 
 ## Parts of the browser in a VM thread
 
@@ -97,15 +105,15 @@ The code behind each entry is still there; **Where** names the condition that hi
 - **What:** T3 Code's **Off**, **Minimal** and **Full** levels in Settings, its notice on the Welcome page, the clients'
   error reports, and the client details (surface, device, a hashed device ID) on the connection's address.
 - **Why:** F10 Code sends no usage data and no crash reports, so there is no level to choose.
-- **To bring it back:** a server that receives the events, and the user's consent. Then set its address, render
-  `TelemetrySettings` again and start the reporting in `apps/web/src/appInit.tsx`.
+- **To bring it back:** a server that receives the events, and the user's consent. Then set its address, and restore
+  `TelemetrySettings.tsx` and `clientErrorReporting.ts` from upstream, with the call in `apps/web/src/appInit.tsx`.
 - **Where:** `ingestHost` is empty in `apps/server/src/telemetry/AnalyticsService.ts`, which locks the level to off.
   `AnalyticsDevice` in `packages/client-runtime/src/platform/capabilities.ts` is off by default.
 
 ## A worktree prepared while typing
 
 - **What:** T3 Code's **Fast worktree checkout** prepares a new thread's worktree on Windows and Linux while the first
-  message is being typed.
+  message is being typed. Its switch in the Labs settings still shows, but does nothing for VM threads.
 - **Why:** threads run in VMs, so it would check out a copy on the host that no thread uses.
 - **To bring it back:** start the VM and its checkout while typing instead.
 - **Where:** the server doesn't announce `createWorktreeAhead` (`apps/server/src/environment/ServerEnvironment.ts`), and
@@ -114,10 +122,11 @@ The code behind each entry is still there; **Where** names the condition that hi
 ## Access switches for all environments
 
 - **What:** in **Settings → Sharing & access**, the switches that change every environment at once: device approval, the
-  managed tunnel and the preview tunnel.
-- **Why:** the first two are T3 Connect's. The preview tunnel has its switch on each environment's own page.
-- **To bring it back:** only the preview tunnel's makes sense: add its row to `AccessSettingsSection`.
-- **Where:** `AccessSettingsSection` in `apps/web/src/components/settings`, and the access pages of both mobile apps.
+  managed tunnel, the preview tunnel, sending agent activity to phones, and holding webhooks while an environment is offline.
+- **Why:** all but the preview tunnel's need T3 Code's servers. The preview tunnel has its switch on each environment's own page.
+- **To bring it back:** only the preview tunnel's makes sense: add its row to `AccessSettingsSection`, with
+  `packages/client-runtime/src/accessSettings.ts` from upstream.
+- **Where:** removed from `AccessSettingsSection` in `apps/web/src/components/settings`, and from the access pages of both mobile apps.
 
 ## Rate T3 Code
 
@@ -150,10 +159,13 @@ The code behind each entry is still there; **Where** names the condition that hi
 
 ## Changing the agent of a thread
 
-- **What:** a thread with a VM can't change between Claude and Codex. Another instance of the same agent works.
-- **Why:** the VM has one agent's program, transcripts and login route.
-- **To bring it back:** both drives in a VM, both routes in the proxy by instance, and the handoff text upstream uses.
-- **Where:** `refuseOtherProviderInVm` in `apps/server/src/orchestration-v2/Orchestrator.ts`, and
+- **What:** from its first message, a thread with a VM can't change between Claude, Codex and OpenCode. Another instance of the
+  same agent works, unless other threads work in the same VM.
+- **Why:** the VM has one agent's program, transcripts and login route, and the threads that share it use one instance's
+  credentials.
+- **To bring it back:** each agent's drive in the VM, each one's route in the proxy by instance, a login VM beside it for OpenCode, and
+  the handoff text upstream uses.
+- **Where:** `vmProviderSwitchRefusal` in `apps/server/src/vm/VmProviderSwitch.ts`, which the orchestrator asks, and
   `packages/client-runtime/src/vmProviders.ts` for the clients.
 
 ## Tools for the host's text generation
@@ -195,3 +207,22 @@ The code behind each entry is still there; **Where** names the condition that hi
 - **To bring it back:** F10 Code's own repository for the issues, and a VM's agent with a copy of the logs that the user has seen.
 - **Where:** the capability in `apps/server/src/environment/ServerEnvironment.ts` and `apps/server/src/triage/TriageService.ts`. The command and its
   docs page are deleted.
+
+## Home Screen widgets made by agents
+
+- **What:** the widgets an agent makes for a phone's home screen. `docs/user/home-screen-widgets.md` is deleted. The
+  Android app's own subscription usage widget stays.
+- **Why:** agents in VMs don't have the widget tools, and no released app can place such a widget: only
+  `apps/mobile-nitro` can, which isn't released.
+- **To bring it back:** give VM agents the tools and release an app that can place widgets. Restore the page from upstream.
+- **Where:** `VM_THREAD_TOOLS` in `packages/contracts/src/vm.ts`, and `ThreadHomeWidgetUnsupported` in
+  `apps/mobile/src/features/threads/ThreadFeed.tsx`.
+
+## Outside agents over MCP
+
+- **What:** connecting Claude Code, Codex, ChatGPT or another MCP client to an environment, and its **MCP URL** in Settings.
+  `docs/user/outside-agents.md` keeps only the `t3 thread` scripts.
+- **Why:** a released server opens no port for it, and the encrypted connection doesn't carry MCP.
+- **To bring it back:** a way to `/mcp` through the gateway, or a local socket for agents on the same computer. Restore the
+  page's MCP half from upstream.
+- **Where:** `isGatewayAccess` in `apps/web/src/components/settings/ConnectionsSettings.tsx` hides the address.

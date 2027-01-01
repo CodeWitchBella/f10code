@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>F10 Code: run Claude Code in isolated VMs</title>
+    <title>F10 Code: run coding agents in isolated VMs</title>
     <meta
       name="description"
-      content="F10 Code is an app for running Claude Code on your own Linux machine. Each task gets its own VM, so Claude can't touch your files, credentials or network unless you let it."
+      content="F10 Code is an app for running Claude Code, Codex and OpenCode on your own Linux machine. Each task gets its own VM, so agents can't touch your files, credentials or network unless you let them."
     />
     <link rel="canonical" href="https://f10code.app/" />
     <meta property="og:type" content="website" />
@@ -15,7 +15,7 @@
     <meta property="og:title" content="F10 Code: Let agents loose. Keep your sanity." />
     <meta
       property="og:description"
-      content="An app for running Claude Code on your own Linux machine. Each task gets its own VM, so Claude can't touch your files, credentials or network unless you let it."
+      content="An app for running Claude Code, Codex and OpenCode on your own Linux machine. Each task gets its own VM, so agents can't touch your files, credentials or network unless you let them."
     />
     <meta property="og:image" content="https://f10code.app/img/social.png" />
     <meta property="og:image:width" content="1200" />
@@ -1105,9 +1105,9 @@
             <div class="pitch">
               <div>
                 <p class="lede">
-                  F10 Code is an app for running Claude Code on your own Linux machine. Each task
-                  gets its own VM, so Claude can't touch your files, credentials or network unless
-                  you let it.
+                  F10 Code is an app for running Claude Code, Codex and OpenCode on your own Linux
+                  machine. Each task gets its own VM, so agents can't touch your files, credentials
+                  or network unless you let them.
                 </p>
                 <div class="ctas">
                   <a class="btn primary" id="install-link" href="#install"
@@ -1138,8 +1138,8 @@
               <div>
                 <ul class="trust">
                   <li>
-                    <button type="button" popovertarget="about-claude">
-                      Works with your Claude subscription
+                    <button type="button" popovertarget="about-plan">
+                      Works with your Claude or ChatGPT plan
                     </button>
                   </li>
                   <li><button type="button" popovertarget="about-eu">Made in the EU</button></li>
@@ -1152,21 +1152,21 @@
                 </ul>
                 <div
                   class="win popup"
-                  id="about-claude"
+                  id="about-plan"
                   popover
                   role="dialog"
-                  aria-labelledby="about-claude-title"
+                  aria-labelledby="about-plan-title"
                 >
-                  <h2 class="title" id="about-claude-title">Claude subscription</h2>
+                  <h2 class="title" id="about-plan-title">Your own plan</h2>
                   <p>
-                    Use the Claude plan you already pay for, or an Anthropic API key. F10 Code is
-                    free and doesn't resell tokens. Your login stays on your machine, outside the
-                    VM.
+                    Use the Claude or ChatGPT plan you already pay for, or an API key. OpenCode
+                    works with GitHub Copilot too. F10 Code is free and doesn't resell tokens. Your
+                    login stays on your machine, outside the task's VM.
                   </p>
                   <button
                     class="btn"
                     type="button"
-                    popovertarget="about-claude"
+                    popovertarget="about-plan"
                     popovertargetaction="hide"
                     autofocus
                   >
@@ -1461,8 +1461,9 @@
               <div>
                 <h3>It can't hold your credentials</h3>
                 <p>
-                  No secret or environment variable enters the VM. Your Claude login and registry
-                  tokens are added to requests on the host, so the agent never sees them.
+                  No secret or environment variable enters the VM. Your Claude or Codex login and
+                  registry tokens are added to requests on the host, so the agent never sees them.
+                  OpenCode keeps its login in a VM of its own.
                 </p>
               </div>
             </div>
@@ -1487,9 +1488,10 @@
               <div>
                 <h3>It can't reach your network</h3>
                 <p>
-                  Every request goes through a proxy that blocks everything except Claude, your
-                  repository, a few of the app's own tools, and the hosts and MCP servers you allow.
-                  A blocked host shows up in the thread, one click from the allowlist.
+                  Every request goes through a proxy that blocks everything except the agent's own
+                  service, your repository, a few of the app's own tools, and the hosts and MCP
+                  servers you allow. A blocked host shows up in the thread, one click from the
+                  allowlist.
                 </p>
               </div>
             </div>
@@ -1517,10 +1519,11 @@
               <div>
                 <h3>Your secrets can't leak through the agent</h3>
                 <p>
-                  It never has your keys, tokens or logins, so it can't send them to anyone,
-                  Anthropic included. What does go to Anthropic is what Claude works with: your
-                  prompts, the project's code and your CLAUDE.md, skills and plugins, along with any
-                  secrets written in them. F10 Code itself has no telemetry and no accounts.
+                  None of your keys, tokens or logins are in the task's VM, so the agent can't send
+                  them to anyone, the AI company included. What does go there is what the agent
+                  works with: your prompts, the project's code and, with Claude, your CLAUDE.md,
+                  skills and plugins, along with any secrets written in them. F10 Code itself has no
+                  telemetry and no accounts.
                 </p>
               </div>
             </div>
@@ -1671,7 +1674,7 @@
             </div>
           </div>
           <p class="section-lede">
-            It's still the real Claude Code, and every VM has a terminal too.
+            It's still the real Claude Code, Codex or OpenCode, and every VM has a terminal too.
             <a href="/interface">See how it works, step by step</a>.
           </p>
         </div>
@@ -1698,8 +1701,8 @@
               </svg>
               <h3>Many threads at once</h3>
               <p>
-                Give Claude several tasks side by side, each in a VM and on a branch of its own, and
-                follow them all in one app. Other agents aren't supported yet.
+                Give agents several tasks side by side, each in a VM and on a branch of its own, and
+                follow them all in one app. Claude, Codex and OpenCode work so far.
               </p>
             </div>
             <div>
@@ -2009,9 +2012,15 @@ f10 pair</pre>
 
           <h3>Either way</h3>
           <p>
-            You need a Claude subscription or an Anthropic API key. Setting up VMs might take a few
-            extra steps, depending on your distribution; the app guides you through the best setup
-            for your machine.
+            You need a Claude or ChatGPT plan, GitHub Copilot, an API key, or
+            <a
+              href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/providers-opencode.md#free-models"
+              >OpenCode's free models</a
+            >.
+            <!-- Remove when Stable has them: after f10-promote puts out 0.1.18-f10.142 or later -->
+            Codex and OpenCode are on Nightly now, and reach Stable about a week later. Setting up
+            VMs might take a few extra steps, depending on your distribution; the app guides you
+            through the best setup for your machine.
           </p>
 
           <!-- The web app's QR codes link to #android (MOBILE_APP_URL). -->

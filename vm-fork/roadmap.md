@@ -7,8 +7,8 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 
 1. **Test what a VM can do through Zed.** Zed's source suggests that the machine it connects to can start
    programs on the user's own computer (a project's MCP servers run locally, and the remote side can mark a
-   folder as trusted). Nobody has tried that. **Open VM in Zed** is already on in other builds, so the
-   result decides whether it stays on there too.
+   folder as trusted). Nobody has tried that. **Open VM in Zed** is off in every release and on only in servers run from
+   source, so the result decides whether releases get it.
 2. **More agents in VM threads.** OpenCode is the first of the ACP Registry. Left are other agents, each with a recipe for its
    login VM and a proof of it, and model providers of the user's own in OpenCode, with the host they are at.
 3. **Agents can control a VM thread's preview.** Previews are for the user only; this lets the thread's
@@ -52,7 +52,7 @@ download-only hosts. They need an API key.
 ## To look at later
 
 Candidates not yet decided on: each needs a yes before it moves to a section above, or a no to drop
-it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12).
+it. Some came from the v0.1.16 rebase's isolation review and checks (2026-12-12).
 
 - **Choose how long a guest link lasts.** Fixed at 24 hours. Asked for on 2026-12-28.
 - **Say that a device's clock is wrong.** An encrypted connection fails when the device's clock is hours
@@ -71,7 +71,7 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   the host. Carrying the hub's WebRTC signaling over the encrypted channel would lift it; it needs
   its own security review first.
 
-- **Open VM in Zed in the Flatpak and the `.deb`.** Off there: the gateway's fence needs a port in the
+- **Open VM in Zed in the releases.** Off in all of them: the gateway's fence needs a port in the
   gateway for it. Wait for the result of the Zed test under Next.
 
 - **Named access presets** for VM threads, like the environments in Claude Code's cloud, on top of

@@ -8,13 +8,13 @@ VM threads let an agent work on input you don't trust (issues from strangers, ne
 
 ## Distribution as F10 Code
 
-Builds ship as F10 Code from f10code.app. Upstream's trademark policy requires a fork to carry its own name and icons, and running beside an upstream install requires its own identity, so the two never share a home, app id, link scheme or desktop entry. [`packages/shared/src/distribution.ts`](../packages/shared/src/distribution.ts) holds that identity; internal names (packages, `T3CODE_*` variables, the `t3` CLI) stay upstream's to keep rebases small.
+Builds ship as F10 Code from f10code.app. Upstream's trademark policy requires a fork to carry its own name and icons, and running beside an upstream install requires its own identity, so the two never share a home, app id, link scheme or desktop entry. [`packages/shared/src/distribution.ts`](../packages/shared/src/distribution.ts) holds that identity; internal names (packages, `T3CODE_*` variables) stay upstream's to keep rebases small. The command is `f10`, where upstream's is `t3`.
 
 - **UI text is renamed when it is built, not in source.** GT keys every translation by a hash of upstream's English, so editing the strings would orphan every catalog. The web build swaps the name after the GT compiler has hashed the messages ([`product-name-plugin.ts`](../scripts/lib/product-name-plugin.ts)); the desktop app swaps it in `m()`. Dev servers still say T3 Code.
 - **Home is `~/.f10`**, except in the Flatpak, which keeps its data in its own folder (`~/.var/app/app.f10code.F10Code/data/f10`). The desktop app's first start offers to move or copy `~/.t3`. Worktrees and No project folders stay in `~/.t3` because threads store their absolute paths; a move adds the old worktrees folder to `previousWorktreesDirectories` so cleanup still covers it.
-- **Updates come from a plain feed.** Builds bake `https://dl.f10code.app/releases` into the app in place of a GitHub repository; `T3CODE_DESKTOP_UPDATE_URL` points a build elsewhere. Stable and Nightly both read it.
+- **Updates come from a plain feed.** Builds bake `https://dl.f10code.app/releases` into the app in place of a GitHub repository; `T3CODE_DESKTOP_UPDATE_URL` points a build elsewhere. Stable and Nightly both read it. The Flatpak only learns of a new version there, and installs it from its own repository.
 - **Releases come from CI.** Every night with changes, GitHub Actions builds the Linux server for x64 and arm64 (the archive with its `f10-gateway`, and the `.deb` `f10code-server`) and the desktop app's [Flatpak](../docs/user/flatpak.md) (the `.deb` and the Flatpak come from dl.f10code.app's own signed [apt](../docs/user/install.md#ubuntu) and Flatpak repositories), proves VM isolation on the x64 one, and Codex's and OpenCode's in runs from source, and publishes a nightly; the same files become Stable a week later. See the [release runbook](../docs/operations/06_f10-release.md).
-- **No analytics** unless a build sets `T3CODE_TELEMETRY_KEY`.
+- **No analytics** unless `T3CODE_TELEMETRY_HOST` is set where the server runs.
 
 ## Where things are
 
