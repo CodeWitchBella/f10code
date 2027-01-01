@@ -25,7 +25,6 @@ Switch each computer where F10 Code runs: for the Flatpak, [install its other br
 
 - Threads waiting for your approval/answer/secret—or archived, snoozed, or settled—are not auto-resumed.
 - After 3 consecutive crash recoveries of an unfinished turn, the thread waits for your next message.
-- Updating from V1? Read [Threads from older T3 Code versions](./thread-migration.md).
 
 ## Update a connected server manually
 

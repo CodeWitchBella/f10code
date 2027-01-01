@@ -17,7 +17,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 
 - **Host (Environment) vs. Clients**: A T3 Code **server** runs on the machine that holds your code and provider CLIs (your laptop, desktop, workstation, or VPS). Your desktop app, browser, and phone are **clients** connected to one or more environments.
 - **T3 Code is not a harness on its own**: It drives Claude Code, Codex and OpenCode, the agents that run in VMs today. The others are listed as unavailable.
-- **Projects**: A project points to a folder on an environment (a single Git repo, a [multi-repo folder](./multi-repo-projects.md), or a plain folder).
+- **Projects**: A project points to a folder on an environment (a Git repository).
 - **Threads & Worktrees**: Each task gets its own **thread**. It runs Claude, Codex or OpenCode in a [virtual machine](./vm-threads.md) of its own, away from your files, logins, and network, on a new or existing branch of the project's Git remote, so multiple agents can work in parallel without stepping on each other. This needs a Linux server with KVM.
 - **Permission modes**: Control per thread whether an agent asks before acting (**Supervised**), auto-approves file edits (**Auto-accept edits**), uses provider auto-review (**Auto**), or runs without prompts (**Full access**). Codex and OpenCode run only with **Full access**.
 
@@ -47,7 +47,6 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [F10 Code as a Flatpak](./flatpak.md) — Installing from F10 Code's Flatpak repository, and what its sandbox does.
 - [Welcome page](./welcome-page.md) — First-run setup.
 - [FAQ](./faq.md) — Common questions on pricing, subscriptions, privacy, limits, and troubleshooting.
-- [Threads from older T3 Code versions](./thread-migration.md) — What migrates from V1, and recovery backups.
 
 ### Everyday workflow
 
@@ -65,8 +64,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 
 ### Workspace tools & media
 
-- [Built-in browser](./browser.md) — Preview tabs, profiles, viewports, element picker, annotations, and recordings.
-- [Devices](./devices.md) — Live iOS Simulators, Android Emulators, physical Android devices, SSH device hosts, and Simlock pools.
+- [Built-in browser](./browser.md) — Opening a VM's servers beside the conversation.
 - [Visual replies](./html-renders.md) — Inline HTML charts, diagrams, and mockups.
 - [SnapShots](./snap-shot.md) — Attaching a picture of a window to your draft.
 - [Voice input](./voice-input.md) — On-device, environment, and cloud speech-to-text dictation and transcript cleanup.
@@ -76,7 +74,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 
 - [Settings and project overrides](./project-settings.md) — Scope inheritance, pinning/archiving projects, worktree cleanup, scheduled tasks, and webhooks.
 - [Project configuration (`t3.json`) and actions](./t3-json.md) — Checked-in repo config, setup/dev/settle scripts, and schema reference.
-- [Projects with several repositories](./multi-repo-projects.md) — Multi-repo folders, external folders, submodules, and custom worktree layouts.
+- [Projects with several repositories](./multi-repo-projects.md) — What a VM gets of them.
 - [Workflows](./workflows.md) — Durable multi-stage TypeScript workflows (Labs) with schedules, webhooks, and approvals.
 - [Text generation models](./text-generation.md) — Fast/cheap API models for voice transcript cleanup, commit messages, and PR descriptions.
 - [MCP servers and skills](./tools.md) — Adding MCP servers to agent sessions and hiding skills, in `settings.json`.
@@ -87,19 +85,11 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 
 ### Providers
 
-Only Claude, Codex and OpenCode run in F10 Code today. The other pages come from T3 Code.
-
 - [Codex](./providers-codex.md) — ChatGPT sign-in, multiple CLI accounts, image generation, async questions, Daybreak.
 - [Claude](./providers-claude.md) — Multi-account `CLAUDE_CONFIG_DIR`, idle compaction, skills, MCP OAuth.
-- [Grok Build](./providers-grok.md) — SDK sign-in, existing threads, MCP/plugins, and permissions.
-- [Antigravity](./providers-antigravity.md) — Managed runtime, Google/Vertex sign-in methods, skills, and quotas.
 - [OpenCode](./providers-opencode.md) — GitHub Copilot, ChatGPT and API keys, free models, and where sign-ins are kept.
-- [Kiro](./providers-kiro.md) — Kiro CLI V3, custom agents, and permissions.
-- [Pi](./providers-pi.md) — Pi setup, extensions, thinking/speed tiers, and folder trust.
-- [Muse Code](./providers-muse.md) — Muse CLI, `META_API_KEY`, and limitations.
-- [fx](./providers-fx.md) — fx backends, effort, skills, and permissions.
-- [GitHub Copilot](./providers-copilot.md) — Copilot CLI sign-in, context window, permissions, and moving from ACP.
-- [ACP providers](./providers-acp.md) — Other agents of the ACP Registry and local ACP commands, which don't run in F10 Code yet.
+
+These don't run in F10 Code yet, and their pages come from T3 Code: [Grok Build](./providers-grok.md), [Antigravity](./providers-antigravity.md), [Kiro](./providers-kiro.md), [Pi](./providers-pi.md), [Muse Code](./providers-muse.md), [fx](./providers-fx.md), [GitHub Copilot](./providers-copilot.md), and [other ACP agents](./providers-acp.md).
 
 ### Remote, mobile & integrations
 

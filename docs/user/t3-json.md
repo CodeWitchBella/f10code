@@ -51,15 +51,15 @@ Add `"$schema": "https://t3.codes/schema/t3.json"` for editor autocomplete and v
 
 ### Top-level fields
 
-| Field                        | Values / Description                                                                     |
-| ---------------------------- | ---------------------------------------------------------------------------------------- |
-| `iconPath`                   | Workspace-relative path to a project icon (checked before auto-detected icons).          |
-| `defaultThreadEnvMode`       | Where new threads work: `"worktree"` for a new branch, `"local"` for an existing one.    |
-| `worktreeSubmodules`         | Accepted, but without effect: a VM starts without submodules.                            |
-| `worktreeSparsePatternsPath` | Accepted, but without effect: a VM has the whole branch.                                 |
-| `ignoreRepositories`         | Repo-relative paths to exclude in [multi-repo projects](./multi-repo-projects.md).       |
-| `worktreeLayout`             | Accepted, but its commands [never run](./multi-repo-projects.md#custom-worktree-layout). |
-| `scripts`                    | Up to 50 project actions (see below).                                                    |
+| Field                        | Values / Description                                                                  |
+| ---------------------------- | ------------------------------------------------------------------------------------- |
+| `iconPath`                   | Workspace-relative path to a project icon (checked before auto-detected icons).       |
+| `defaultThreadEnvMode`       | Where new threads work: `"worktree"` for a new branch, `"local"` for an existing one. |
+| `worktreeSubmodules`         | Accepted, but without effect: a VM starts without submodules.                         |
+| `worktreeSparsePatternsPath` | Accepted, but without effect: a VM has the whole branch.                              |
+| `ignoreRepositories`         | Accepted, but without effect: a VM has [one repository](./multi-repo-projects.md).    |
+| `worktreeLayout`             | Accepted, but its commands never run.                                                 |
+| `scripts`                    | Up to 50 project actions (see below).                                                 |
 
 ## Project actions (`scripts`)
 

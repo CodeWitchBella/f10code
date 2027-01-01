@@ -44,13 +44,11 @@ Name repositories as `PROJECT/repository`, or `~user/repository` for a personal 
 
 > Note: With several `gt` servers and no `fj` login, `owner/repo` and newly published repositories go to `gt`'s default server (`gt config set default_host https://your-server`). With several `gt` accounts on one server, pick one with `gt auth switch <user> --host https://your-server`. If an SSH remote uses a different host name than the server's web address, run `gt config set ssh_host <ssh-host> --host https://your-server`.
 
-## Show Git actions
+## Git actions
 
-The agent of a [VM thread](./vm-threads.md) commits and pushes from its VM, so neither that thread nor a new one offers to commit, push, or open pull requests from your project folder. Do that in your own terminal or editor. **Git actions** is for the rest: **Initialize Git** in a project folder that isn't a repository yet, and old threads that ran on your machine.
+The agent commits and pushes from its [VM](./vm-threads.md), so threads don't offer to commit, push, or open pull requests from your project folder. Do that in your own terminal or editor.
 
-Web and desktop hide **Git actions** by default, even after an update if you have no saved preference. To show the row, turn on **Git actions** in the thread details card's right-click menu or in **Settings → Appearance → Thread details**.
-
-Select **Cancel** during **Push** or **Commit & push** to stop the action. This keeps any completed commits and won't undo a push the remote already accepted.
+A project folder that isn't a repository yet can't start threads. Run `git init` in it, or turn on **Git actions** in **Settings → Appearance → Thread details** and choose **Initialize Git** on a new thread there.
 
 ## Start, clone, or publish a project
 
@@ -60,12 +58,7 @@ Select **Cancel** during **Push** or **Commit & push** to stop the action. This 
 
 ## Review turn changes
 
-A turn's diff shows only that turn's own edits, commits, and conflict fixes—excluding unrelated files brought in by a pull, merge, or rebase. The rest of this section is for old threads that ran on your machine.
-
-- **Branch comparison**: View everything changed against your base branch.
-- **Commits view** (web/desktop): Switch the Diff pane source picker to **Commits** to inspect the latest 100 local commits one by one.
-- **Commit links**: Links to local commits open in the Diff pane (follows **Settings → Diffs → Open pull requests in T3 Code**; `Cmd/Ctrl+Click` opens in browser).
-- **Multi-repo projects**: Use the repository picker in the Diff pane and expand per-repo rows in thread details. See [Projects with several repositories](./multi-repo-projects.md).
+A turn's diff shows only that turn's own edits, commits, and conflict fixes—excluding unrelated files brought in by a pull, merge, or rebase. See [Diffs and workspace files](./diffs.md).
 
 ## Git hooks and project Git config
 
@@ -94,7 +87,7 @@ What happens with any other command depends on its kind. Either way, the error n
 
 ## Create, review, and merge pull requests
 
-- **Create**: Ask the agent to commit, push, and [open the PR](./vm-threads.md#pull-requests-and-ci). For [Git actions](#show-git-actions) in old threads, configure AI-generated commit/PR writing style in **Settings → Source control & issues → Commits & pull requests** (**Repository conventions** or **Custom instructions**).
+- **Create**: Ask the agent to commit, push, and [open the PR](./vm-threads.md#pull-requests-and-ci).
 - **Review**: Open **Pull requests** to inspect diffs, comments, checks, commits, and request reviewers. Draft line comments stay local until submitted. If new commits are pushed while you review, click **Load new commits** before merging or submitting.
 - **Saved views**: Save and update filter/sort setups under **Views → Save current view** (stored per device).
 - **Mark files viewed**: Check off files in the **Code** tab to collapse them (reopens as **Changed** on new pushes). Syncs natively with GitHub; stored on your T3 Code server for other hosts.
@@ -107,13 +100,7 @@ What happens with any other command depends on its kind. Either way, the error n
 
 ### Review guides (beta)
 
-Review guides are off for now: writing one ran an agent on your machine, and agents run only in VMs. Guides you already have stay readable. The rest of this section describes them for when they return.
-
-Turn on **Settings → Source control & issues → Review guides** to add a **Guide** tab to pull requests. Click **Write guide** to have Claude or Codex read the PR in a temporary read-only checkout and produce an ordered tour of the change (highlighting **Look closely** spots and grouping mechanical changes at the end).
-
-- Customize emphasis/ordering via **Review guide instructions** in **Settings → Source control & issues** (project-overridable).
-- On web, select lines in any stop to add review comments or ask an agent about that stop.
-- Agents can also generate guides for multiple PRs when asked. Choose **Rewrite guide** from the PR's **⋯** menu after new pushes.
+Review guides are off for now: writing one ran an agent on your machine, and agents run only in VMs. Guides you already have stay readable.
 
 ### Pull request sharing across environments
 

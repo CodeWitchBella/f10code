@@ -228,6 +228,14 @@ deleted and has to come back from upstream.
 - **Where:** `VM_THREAD_TOOLS` in `packages/contracts/src/vm.ts`, and `ThreadHomeWidgetUnsupported` in
   `apps/mobile/src/features/threads/ThreadFeed.tsx`.
 
+## Devices
+
+- **What:** iOS Simulators, Android Emulators and phones in the right panel, and the agent's tools for them. The panel is disabled in VM
+  threads. **Settings → Devices** still shows. `docs/user/devices.md` is deleted.
+- **Why:** devices run on the server's computer or one it reaches over SSH, outside the VM.
+- **To bring it back:** a route from the thread's VM to one device, allowed for each thread. Restore the page from upstream.
+- **Where:** `deviceAvailable` in `apps/web/src/components/ChatView.tsx`.
+
 ## Outside agents over MCP
 
 - **What:** connecting Claude Code, Codex, ChatGPT or another MCP client to an environment, and its **MCP URL** in Settings.
