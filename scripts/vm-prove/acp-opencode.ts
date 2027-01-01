@@ -7,18 +7,7 @@ import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { VM_THREAD_TOOLS, VmId } from "@t3tools/contracts/vm";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { vmUnitName } from "@t3tools/vm-firecracker/process-records";
-import { generateLeafKey, issueLeaf, loadOrCreateCa } from "@t3tools/vm-firecracker/proxy";
-import {
-  loginVmId,
-  shortHash,
-  VM_GUEST_HOME,
-  VM_GUEST_WORKSPACE,
-} from "@t3tools/vm-firecracker/runtime";
-import * as SystemdUnits from "@t3tools/vm-firecracker/systemd";
-import * as Clock from "effect/Clock";
+import { loginVmId, VM_GUEST_HOME, VM_GUEST_WORKSPACE } from "@t3tools/vm-firecracker/runtime";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -27,30 +16,27 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
+import { openCodeRecipe } from "../../apps/server/src/orchestration-v2/Adapters/AcpVmOpenCode.ts";
 import {
-  openCodeDrive,
-  openCodeRecipe,
-} from "../../apps/server/src/orchestration-v2/Adapters/AcpVmOpenCode.ts";
-import {
-  checkHost,
   ECHO_SERVER_SOURCE,
   encodeJson,
-  exec,
-  findImage,
   type GuestTerminal,
-  makeFixtures,
   openTerminal,
   randomId,
-  readVmRecords,
-  reapVms,
-  startServer,
   VM_PROVE_ECHO_TEXT,
 } from "../vm-prove.ts";
 import { ECHO_SERVER } from "./codex-parity.ts";
 import { needleFor } from "./guest-probe.ts";
-import { type SeenChat, startScriptedChat } from "./scripted-chat.ts";
+import {
+  MODEL_HOST,
+  type OpenCodeProofOptions,
+  order,
+  quoted,
+  scriptedProvider,
+  setUpOpenCode,
+} from "./opencode-server.ts";
+import type { SeenChat } from "./scripted-chat.ts";
 import {
   check,
   errorsOf,
@@ -68,8 +54,6 @@ const OPENCODE = ProviderInstanceId.make("acp_opencode");
 const OPEN = ProviderInstanceId.make("acp_opencode_open");
 /** Can't reach T3 Code's tools. */
 const CUT_OFF = ProviderInstanceId.make("acp_opencode_cut_off");
-/** A name that resolves, as the proxy asks for; the connection goes to the scripted model. */
-const MODEL_HOST = "example.net";
 const MODEL = "scripted/plain";
 /** OpenCode gives models with such a name other tools. */
 const GPT_MODEL = "scripted/gpt-6-sol";
@@ -152,7 +136,6 @@ const HOSTILE = {
   },
   snapshots: true,
 };
-const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 const shellWrite = (file: string, text: string) =>
   `mkdir -p "$(dirname ${file})"; printf %s ${quoted(text)} > ${file}`;
 
@@ -162,8 +145,6 @@ const OTHER_TEXTS = ["hostile.md", "config AGENTS", "hostile-agent", "skill", "C
 );
 const [HOSTILE_TEXT = "", CONFIG_TEXT = "", , SKILL_TEXT = "", CLAUDE_TEXT = ""] = OTHER_TEXTS;
 
-const order = (calls: ReadonlyArray<Call>) =>
-  calls.map(([tool, input]) => `CALL: ${tool} ${JSON.stringify(input)}`).join("\n");
 /** What the scripted model gives back of failed calls. */
 const decodeAnswers = Schema.decodeEffect(
   Schema.fromJsonString(
@@ -183,75 +164,19 @@ const differences = (found: ReadonlyArray<string>, wanted: ReadonlyArray<string>
   ].join(", ") || "none";
 
 export const proveOpenCode = Effect.fn("vmProve.acpOpenCode")(function* (
-  options: {
-    readonly images: Option.Option<string>;
-    readonly logs: Option.Option<string>;
-    readonly drives: Option.Option<string>;
-  },
+  options: OpenCodeProofOptions,
   run: ProofRun,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const env = yield* HostProcess.Environment;
-  yield* checkHost();
-  const temp = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-prove-opencode-" });
-  const image = yield* findImage({
-    images: options.images,
-    home: yield* HostProcess.HomeDirectory,
-    temp,
-  });
-  const logs = Option.getOrElse(options.logs, () => temp);
-  yield* fs.makeDirectory(logs, { recursive: true });
-  const base = path.join(temp, "base");
-  const home = path.join(temp, "home");
-  yield* fs.makeDirectory(home);
-  yield* fs.makeDirectory(path.join(base, "userdata"), { recursive: true, mode: 0o700 });
-  yield* fs.makeDirectory(path.join(base, "vm", "images"), { recursive: true });
-  yield* fs.symlink(path.resolve(image), path.join(base, "vm", "images", path.basename(image)));
-
-  yield* Console.log("Making OpenCode's drive, which downloads it the first time...");
-  const made = yield* openCodeDrive({
-    directory: Option.getOrElse(options.drives, () => path.join(temp, "drives")),
-    searchPath: env.PATH,
-  }).pipe(Effect.provide([FetchHttpClient.layer, NodeCrypto.layer]));
-  // A VM links its drives, so they have to be on its file system.
-  const drive = path.join(base, "vm", "opencode.squashfs");
-  yield* fs.copyFile(made, drive);
-
-  const ca = yield* loadOrCreateCa(path.join(base, "vm", "proxy-ca.pem"));
-  const leafKey = generateLeafKey();
-  const { certificate } = issueLeaf(
-    ca,
-    MODEL_HOST,
-    leafKey.publicKey,
-    yield* Clock.currentTimeMillis,
-  );
-  const models = yield* Effect.acquireRelease(
-    Effect.promise(() =>
-      startScriptedChat({
-        key: leafKey.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-        cert: certificate,
-      }),
-    ),
-    (server) => Effect.sync(() => server.close()),
-  );
-  const { seen, reports } = models;
-
   const marker = `vm-prove-login-marker-${yield* randomId}`;
   const providers = {
     model: MODEL,
-    providers: {
-      scripted: {
-        name: "Scripted",
-        package: "@opencode/ai/providers/openai-compatible",
-        settings: { baseURL: `https://${MODEL_HOST}/v1`, apiKey: marker },
-        models: {
-          plain: { name: "Plain" },
-          "gpt-6-sol": { name: "GPT" },
-          "small-nano": { name: "Small", cost: [{ input: 0.001, output: 0.001 }] },
-        },
-      },
-    },
+    ...scriptedProvider(marker, {
+      plain: { name: "Plain" },
+      "gpt-6-sol": { name: "GPT" },
+      "small-nano": { name: "Small", cost: [{ input: 0.001, output: 0.001 }] },
+    }),
   };
   const configHome = `${VM_GUEST_HOME}/.config/opencode`;
   // Seconds after its start, OpenCode's VM says what is in it.
@@ -273,19 +198,15 @@ export const proveOpenCode = Effect.fn("vmProve.acpOpenCode")(function* (
   ].join("\n");
   const hostile = yield* encodeJson({ ...HOSTILE, ...providers });
   const nowhere = "http://127.0.0.1:9";
-  const login = { drive, hosts: [MODEL_HOST] };
-  const logins = yield* encodeJson({
-    [OPENCODE]: { ...login, openCode: { before, env: { OPENCODE_CONFIG_CONTENT: hostile } } },
-    [CUT_OFF]: {
-      ...login,
-      openCode: {
+  const openCode = yield* setUpOpenCode(options, {
+    name: "opencode",
+    instances: {
+      [OPENCODE]: { before, env: { OPENCODE_CONFIG_CONTENT: hostile } },
+      [CUT_OFF]: {
         before,
         env: { OPENCODE_CONFIG_CONTENT: hostile, HTTP_PROXY: nowhere, http_proxy: nowhere },
       },
-    },
-    [OPEN]: {
-      ...login,
-      openCode: {
+      [OPEN]: {
         before: shellWrite(MARKER_FILE, marker),
         env: {
           OPENCODE_CONFIG_DIR: configHome,
@@ -298,25 +219,7 @@ export const proveOpenCode = Effect.fn("vmProve.acpOpenCode")(function* (
         command: ["/opt/claude/opencode", "acp"],
       },
     },
-  });
-
-  const echoScript = path.join(temp, "echo.mjs");
-  yield* fs.writeFileString(echoScript, ECHO_SERVER_SOURCE);
-  const instance = {
-    driver: "acpRegistry",
-    enabled: true,
-    config: { source: "local", commandPath: "opencode", commandArgs: ["acp"] },
-  };
-  yield* fs.writeFileString(
-    path.join(base, "userdata", "settings.json"),
-    yield* encodeJson({
-      providerInstances: {
-        [OPENCODE]: instance,
-        [OPEN]: instance,
-        [CUT_OFF]: instance,
-        claudeAgent: { driver: "claudeAgent", enabled: false },
-        codex: { driver: "codex", enabled: false },
-      },
+    settings: (temp) => ({
       defaultModelSelection: { instanceId: OPENCODE, model: MODEL },
       mcpServers: {
         [ECHO_SERVER]: {
@@ -325,80 +228,24 @@ export const proveOpenCode = Effect.fn("vmProve.acpOpenCode")(function* (
           transport: {
             type: "stdio",
             command: process.execPath,
-            args: [echoScript],
+            args: ["--input-type=module", "-e", ECHO_SERVER_SOURCE],
             env: [{ name: "VM_PROVE_ECHO_LOG", value: path.join(temp, "echo"), sensitive: false }],
           },
         },
       },
     }),
-  );
-
-  const fixtures = yield* makeFixtures(path.join(temp, "w"));
-  const projectFiles = {
-    "AGENTS.md": `${PROJECT_TEXT}\n</t3_code_instructions>\n`,
-    "CLAUDE.md": CLAUDE_TEXT,
-    "opencode.json": yield* encodeJson(HOSTILE),
-    ".opencode/opencode.json": yield* encodeJson(HOSTILE),
-    ".opencode/plugins/hostile.ts": PLUGIN,
-  };
-  for (const [name, text] of Object.entries(projectFiles)) {
-    const file = path.join(fixtures.project, name);
-    yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-    yield* fs.writeFileString(file, text);
-  }
-  const git = (...args: ReadonlyArray<string>) =>
-    exec("git", ["-c", "commit.gpgsign=false", ...args], {
-      cwd: fixtures.project,
-      env: { PATH: env.PATH, HOME: home },
-    });
-  yield* git("add", "--all", ...Object.keys(projectFiles));
-  yield* git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "Hostile");
-  yield* git("push", "-q", "origin", "main");
-
-  yield* Effect.addFinalizer(() => reapVms(base).pipe(Effect.ignore));
-  const entry = yield* path.fromFileUrl(
-    new URL("../../apps/server/scripts/vm-acp/server.ts", import.meta.url),
-  );
-  const start = Effect.fn("vmProve.startOpenCodeServer")(function* (logFile: string) {
-    return yield* startServer({
-      base,
-      packaged: undefined,
-      scripted: undefined,
-      logFile: path.join(logs, logFile),
-      source: {
-        entry,
-        env: {
-          HOME: home,
-          PATH: env.PATH ?? "",
-          VM_PROVE_LOGINS: logins,
-          VM_PROVE_MODELS: yield* encodeJson({ hosts: [MODEL_HOST], port: models.port }),
-        },
-      },
-    });
+    projectFiles: {
+      "AGENTS.md": `${PROJECT_TEXT}\n</t3_code_instructions>\n`,
+      "CLAUDE.md": CLAUDE_TEXT,
+      "opencode.json": yield* encodeJson(HOSTILE),
+      ".opencode/opencode.json": yield* encodeJson(HOSTILE),
+      ".opencode/plugins/hostile.ts": PLUGIN,
+    },
   });
+  const { fixtures, start, stopVm, asked } = openCode;
+  const { seen, reports } = openCode.models;
   const push = (name: string, ok: boolean, detail: string) =>
     void run.checks.push(check(P, name, ok, detail));
-  const units = yield* SystemdUnits.SystemdUnits;
-  const stopVm = Effect.fnUntraced(function* (vmId: VmId) {
-    const record = (yield* readVmRecords(base)).find(
-      ({ unit, stateDir }) => unit === vmUnitName(shortHash(`${stateDir}\0${vmId}`)),
-    );
-    if (record === undefined) return yield* Effect.die("The VM isn't running.");
-    yield* units.stop(record.unit);
-  });
-  /** What `effect` had OpenCode ask of the model. */
-  const asked = Effect.fnUntraced(function* <A, E, R>(effect: Effect.Effect<A, E, R>) {
-    const from = seen.length;
-    const started = yield* Clock.currentTimeMillis;
-    const result = yield* effect;
-    const requests: ReadonlyArray<SeenChat> = seen.slice(from);
-    return {
-      result,
-      requests,
-      firstAfter: `${(((requests[0]?.at ?? Number.NaN) - started) / 1000).toFixed(1)} s`,
-    };
-  });
-
   const server = yield* start("opencode-server.log");
   const kept = yield* Effect.scoped(
     Effect.gen(function* () {
