@@ -5,14 +5,16 @@
  */
 import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { loginVmId } from "@t3tools/vm-firecracker/runtime";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 
 import { awaitSettledRun, encodeJson, randomId, type T3Client } from "../vm-prove.ts";
 import {
@@ -27,6 +29,7 @@ import {
   check,
   errorsOf,
   launchVmThread,
+  openClient,
   openProject,
   type ProofRun,
   replyOf,
@@ -38,8 +41,14 @@ const P = "19 OpenCode threads";
 const OPENCODE = ProviderInstanceId.make("acp_opencode");
 const LOGIN_VM = loginVmId(OPENCODE);
 const MODEL = "scripted/plain";
+/** Instances that are removed: while the server is off, by a client that leaves, and during work. */
+const DIES = ProviderInstanceId.make("acp_dies");
+const LEAVES = ProviderInstanceId.make("acp_leaves");
+const BUSY = ProviderInstanceId.make("acp_busy");
 /** With so much memory a login VM takes two threads. */
 const MEMORY_MIB = 1536;
+/** With so much all threads of the last checks fit. */
+const MORE_MEMORY_MIB = 3072;
 const BOOT_ID = "/proc/sys/kernel/random/boot_id";
 
 const DATABASE = `import sqlite3,os,json,time
@@ -60,10 +69,23 @@ touch "$HOME/.vm-prove-signed-in"
 sync
 fi
 exec 8>&-`;
+/** Says whether its login VM's disk has been in use before. */
+const REPORT_DISK = `curl -s -d "disk $([ -e "$HOME/.vm-prove-used" ] && echo old || echo new)" https://${MODEL_HOST}/report
+touch "$HOME/.vm-prove-used"
+sync`;
 const LIST_SESSIONS = `python3 - <<'PYTHON'
 ${DATABASE}
 print(json.dumps([list(row) for row in db.execute("select id, directory from session_v2")]))
 PYTHON`;
+
+const decodeSettings = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.StructWithRest(
+      Schema.Struct({ providerInstances: Schema.Record(Schema.String, Schema.Unknown) }),
+      [Schema.Record(Schema.String, Schema.Unknown)],
+    ),
+  ),
+);
 
 const statusOf = (projection: OrchestrationV2ThreadProjection) => projection.runs.at(-1)?.status;
 const completed = (projection: OrchestrationV2ThreadProjection) =>
@@ -96,32 +118,71 @@ const makeAccount = () => {
   };
 };
 
+/** Keeps T3 Code's own requests, for titles and branches, waiting while it is told to. */
+const makeNames = () => {
+  let released: PromiseWithResolvers<void> | undefined;
+  let waiting = 0;
+  return {
+    hold: async (route: string, body: string) => {
+      if (released === undefined || !route.endsWith("/chat/completions")) return;
+      if (body.includes('"tools":')) return;
+      waiting += 1;
+      await released.promise;
+      waiting -= 1;
+    },
+    waiting: () => waiting,
+    setSlow: (slow: boolean) => {
+      released?.resolve();
+      released = slow ? Promise.withResolvers<void>() : undefined;
+    },
+  };
+};
+
 export const proveOpenCodeThreads = Effect.fn("vmProve.openCodeThreads")(function* (
   options: OpenCodeProofOptions,
   run: ProofRun,
 ) {
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const account = makeAccount();
+  const names = makeNames();
+  const env = {
+    OPENCODE_CONFIG_CONTENT: yield* encodeJson({
+      model: MODEL,
+      ...scriptedProvider("vm-prove", { plain: { name: "Plain" } }),
+    }),
+  };
   const openCode = yield* setUpOpenCode(options, {
     name: "opencode-threads",
     instances: {
-      [OPENCODE]: {
-        before: `${SIGN_IN}\n${AT_LOGIN}`,
-        env: {
-          OPENCODE_CONFIG_CONTENT: yield* encodeJson({
-            model: MODEL,
-            ...scriptedProvider("vm-prove", { plain: { name: "Plain" } }),
-          }),
-        },
-      },
+      [OPENCODE]: { before: `${SIGN_IN}\n${AT_LOGIN}`, env },
+      [DIES]: { before: ":", env },
+      [LEAVES]: { before: ":", env },
+      [BUSY]: { before: REPORT_DISK, env },
     },
     settings: () => ({
       defaultModelSelection: { instanceId: OPENCODE, model: MODEL },
       vm: { memoryMib: MEMORY_MIB },
     }),
     projectFiles: {},
-    other: async (request, body) => account.answer(request.url ?? "", body),
+    other: async (request, body) => {
+      await names.hold(request.url ?? "", body);
+      return account.answer(request.url ?? "", body);
+    },
   });
+  const stateDir = path.join(openCode.base, "userdata");
+  const settingsFile = path.join(stateDir, "settings.json");
+  const folderOf = (instanceId: ProviderInstanceId) =>
+    Effect.map(openCode.recordOf(loginVmId(instanceId)), (record) => record?.directory ?? "");
+  const waitFor = <E, R>(
+    condition: Effect.Effect<boolean, E, R>,
+    timeout: "15 seconds" | "1 minute",
+  ) =>
+    condition.pipe(
+      Effect.repeat({ schedule: Schedule.spaced("200 millis"), until: (met) => met }),
+      Effect.timeoutOption(timeout),
+      Effect.map(Option.getOrElse(() => false)),
+    );
   const { atLogin, models, recordOf, start, stopVm } = openCode;
   const push = (name: string, ok: boolean, detail: string) =>
     void run.checks.push(check(P, name, ok, detail));
@@ -160,9 +221,9 @@ export const proveOpenCodeThreads = Effect.fn("vmProve.openCodeThreads")(functio
     Effect.gen(function* () {
       const { client, projectId } = yield* openProject(server, openCode.fixtures.project);
       const { projectionOf, during, setMode } = on(client);
-      const launch = (text: string, generateTitle = false) =>
+      const launch = (text: string, generateTitle = false, instanceId = OPENCODE) =>
         launchVmThread({ client, projectId }, text, {
-          instanceId: OPENCODE,
+          instanceId,
           model: MODEL,
           generateTitle,
         });
@@ -269,20 +330,52 @@ export const proveOpenCodeThreads = Effect.fn("vmProve.openCodeThreads")(functio
       yield* setMode(threadId, "plan");
       yield* send(client, threadId, order([["work_write", { path: "planned.txt", content: "x" }]]));
       const planTools = toolsOfLast();
-      return { threadId, second: second.threadId, planTools };
+
+      yield* Effect.all([launch("hi", false, DIES), launch("hi", false, LEAVES)], {
+        concurrency: 2,
+      });
+      const folders = { dies: yield* folderOf(DIES), leaves: yield* folderOf(LEAVES) };
+      yield* client["server.updateSettings"]({
+        patch: { vm: { memoryMib: MORE_MEMORY_MIB } },
+      });
+      return { threadId, second: second.threadId, planTools, folders };
     }),
   );
 
   yield* server.child
     .kill({ killSignal: "SIGTERM", forceKillAfter: "30 seconds" })
     .pipe(Effect.ignore);
+  // As a server leaves it that dies after saving one removal, and before saving another.
+  const removals = path.join(stateDir, "login-vm-removals");
+  yield* fs.makeDirectory(removals, { recursive: true });
+  for (const id of [DIES, LEAVES])
+    yield* fs.writeFileString(path.join(removals, `${id}.asked`), "");
+  const { providerInstances, ...settings } = yield* decodeSettings(
+    yield* fs.readFileString(settingsFile),
+  );
+  const { [DIES]: _removed, ...instances } = providerInstances;
+  yield* fs.writeFileString(
+    settingsFile,
+    yield* encodeJson({ ...settings, providerInstances: instances }),
+  );
   yield* Console.log("Starting the server again...");
   const next = yield* start("opencode-threads-server-2.log");
   yield* Effect.scoped(
     Effect.gen(function* () {
-      const { client } = yield* openProject(next, openCode.fixtures.other);
+      const { client, projectId } = yield* openProject(next, openCode.fixtures.other);
       const { projectionOf, setMode } = on(client);
-      const { threadId, planTools } = kept;
+      const { threadId, planTools, folders } = kept;
+      const gone = (folder: string) => Effect.map(fs.exists(folder), (there) => !there);
+      const launch = (instanceId: ProviderInstanceId, text: string, generateTitle = false) =>
+        launchVmThread({ client, projectId }, text, { instanceId, model: MODEL, generateTitle });
+
+      const diesGone = yield* waitFor(gone(folders.dies), "15 seconds");
+      const leavesStays = yield* fs.exists(folders.leaves);
+      push(
+        "A server that died during a removal deletes the login VM once it runs again, and none whose removal wasn't saved",
+        folders.dies !== "" && folders.leaves !== "" && diesGone && leavesStays,
+        `saved: gone ${diesGone}; not saved: there ${leavesStays}`,
+      );
 
       yield* setMode(threadId, "default");
       const files = yield* send(
@@ -379,7 +472,125 @@ export const proveOpenCodeThreads = Effect.fn("vmProve.openCodeThreads")(functio
         `before: ${all.trim()}; after: ${left.trim()}`,
       );
 
-      const directory = (yield* recordOf(LOGIN_VM))?.directory ?? "";
+      const more = yield* Effect.forEach([1, 2, 3, 4], () => launch(OPENCODE, "hi"), {
+        concurrency: 2,
+      });
+      names.setSlow(true);
+      yield* Effect.forkScoped(launch(OPENCODE, "hi", true));
+      const naming = yield* waitFor(
+        Effect.sync(() => names.waiting() > 0),
+        "1 minute",
+      );
+      for (const thread of more) {
+        yield* client["orchestration.dispatchCommand"]({
+          type: "thread.delete",
+          commandId: CommandId.make(yield* randomId),
+          threadId: thread.threadId,
+        });
+      }
+      yield* Effect.sleep("1 second");
+      const during = yield* send(
+        client,
+        threadId,
+        order([["work_write", { path: "during.txt", content: "x" }]]),
+      );
+      const runId = during.runs.at(-1)?.id;
+      const captured = yield* waitFor(
+        Effect.map(projectionOf(threadId), ({ checkpoints }) =>
+          checkpoints.some((checkpoint) => checkpoint.runId === runId),
+        ),
+        "15 seconds",
+      );
+      const stillNaming = names.waiting() > 0;
+      names.setSlow(false);
+      const theirs = more.map(({ projection }) => sessionOf(projection));
+      const forgotten = yield* waitFor(
+        Effect.map(sessions, (said) => !theirs.some((id) => said.includes(id))),
+        "1 minute",
+      );
+      push(
+        "Deleting threads while a name takes long holds up no other thread's checkpoint, and their sessions go after it",
+        naming &&
+          completed(during) &&
+          captured &&
+          stillNaming &&
+          forgotten &&
+          !theirs.includes("none"),
+        `a name was being made: ${naming}, ${stillNaming}; checkpoint: ${captured}; sessions gone: ${forgotten}`,
+      );
+
+      const busy = yield* launch(BUSY, "hi");
+      const inVain = yield* Effect.forkScoped(send(client, busy.threadId, "SAY: 30"));
+      names.setSlow(true);
+      yield* launch(BUSY, "hi", true);
+      const busyNaming = yield* waitFor(
+        Effect.sync(() => names.waiting() > 0),
+        "1 minute",
+      );
+      const busyFolder = yield* folderOf(BUSY);
+      yield* client["server.updateSettings"]({
+        patch: {},
+        providerInstanceMutation: { operation: "remove", instanceId: BUSY },
+      });
+      const { length: reportsBefore } = models.reports;
+      const busyGone = yield* gone(busyFolder);
+      names.setSlow(false);
+      const cameBack = yield* waitFor(
+        Effect.map(openCode.recordOf(loginVmId(BUSY)), (record) => record !== undefined),
+        "15 seconds",
+      );
+      const ended = yield* Fiber.join(inVain);
+      push(
+        "A provider that is removed while a thread works and a name is made gets no new login VM",
+        busyNaming && busyFolder !== "" && busyGone && !cameBack && statusOf(ended) === "failed",
+        `folder gone: ${busyGone}, VM came back: ${cameBack}; ${lastError(ended)}`,
+      );
+
+      yield* client["server.updateSettings"]({
+        patch: {},
+        providerInstanceMutation: {
+          operation: "upsert",
+          instanceId: BUSY,
+          instance: {
+            driver: ProviderDriverKind.make("acpRegistry"),
+            enabled: true,
+            config: { source: "local", commandPath: "opencode", commandArgs: ["acp"] },
+          },
+        },
+      });
+      const again = yield* launch(BUSY, "hi");
+      push(
+        "A provider that is added with the id of a removed one starts with a new disk",
+        completed(again.projection) && models.reports[reportsBefore] === "disk new",
+        `${summary(again.projection)}; ${models.reports.join(", ")}`,
+      );
+
+      const leaving = yield* launch(LEAVES, "hi");
+      const leavesFolder = yield* folderOf(LEAVES);
+      yield* Effect.forkScoped(send(client, leaving.threadId, "SAY: 30"));
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const other = yield* openClient(next);
+          yield* Effect.forkScoped(
+            other["server.updateSettings"]({
+              patch: {},
+              providerInstanceMutation: { operation: "remove", instanceId: LEAVES },
+            }),
+          );
+          yield* Effect.sleep("60 millis");
+        }),
+      );
+      const leftGone = yield* waitFor(gone(leavesFolder), "15 seconds");
+      const leftInstances = (yield* client["server.getSettings"]({})).providerInstances;
+      push(
+        "A provider's removal goes on to its end when the client leaves",
+        leavesFolder !== "" && leftGone && !Object.hasOwn(leftInstances, LEAVES),
+        `folder gone: ${leftGone}, in the settings: ${Object.hasOwn(leftInstances, LEAVES)}`,
+      );
+
+      // A login VM that nobody uses shuts down.
+      yield* send(client, threadId, "hi");
+      const directory = yield* folderOf(OPENCODE);
       const had = yield* fs.exists(directory);
       yield* client["server.updateSettings"]({
         patch: {},

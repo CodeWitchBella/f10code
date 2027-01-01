@@ -84,12 +84,11 @@ export const send = Effect.fn("vmProve.send")(function* (
   );
 });
 
-/** Signs in to `server`, and adds the project that the threads are for. */
-export const openProject = Effect.fn("vmProve.openProject")(function* (
-  server: Effect.Success<ReturnType<typeof startServer>>,
-  workspaceRoot: string,
-) {
-  const client = yield* connectClient(
+type ProofServer = Effect.Success<ReturnType<typeof startServer>>;
+
+/** Signs in to `server`, for as long as the scope. */
+export const openClient = (server: ProofServer) =>
+  connectClient(
     server,
     server
       .cli(["auth", "session", "issue", "--token-only", "--label", "vm-prove"])
@@ -103,6 +102,13 @@ export const openProject = Effect.fn("vmProve.openProject")(function* (
         ),
       ),
   );
+
+/** A client of `server`, and the project that the threads are for. */
+export const openProject = Effect.fn("vmProve.openProject")(function* (
+  server: ProofServer,
+  workspaceRoot: string,
+) {
+  const client = yield* openClient(server);
   const config = yield* client["server.getConfig"]({});
   if (config.vmAvailability?.available !== true) {
     return yield* new VmProveVmUnavailableError({ reason: config.vmAvailability?.reason });
