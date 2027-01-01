@@ -18,10 +18,25 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import { VmLoginRecipes } from "./VmLoginAgents.ts";
 
 const CLAUDE = ProviderDriverKind.make("claudeAgent");
 const CODEX = ProviderDriverKind.make("codex");
-const instances = { claudeAgent: CLAUDE, claude_work: CLAUDE, codex: CODEX };
+const ACP = ProviderDriverKind.make("acpRegistry");
+const instances = {
+  claudeAgent: CLAUDE,
+  claude_work: CLAUDE,
+  codex: CODEX,
+  opencode: ACP,
+  opencode_work: ACP,
+  copilot: ACP,
+};
+const recipe = (agent: string) => ({ agent, drive: "", hosts: [], toolOf: () => undefined });
+const recipes = new Map([
+  ["opencode", recipe("opencode")],
+  ["opencode_work", recipe("opencode")],
+  ["copilot", recipe("copilot")],
+]);
 
 const layer = ProviderReplayHarness.layerWithRegistry(
   { name: "vm-provider-switch" },
@@ -37,10 +52,15 @@ const layer = ProviderReplayHarness.layerWithRegistry(
   { databaseLayer: Sqlite.layerMemory, runEffectWorker: false },
 );
 
-/** A thread on `claudeAgent` that has had a message, in the VM of `owner`. */
-const startedThread = (id: string, owner: string, now: DateTime.Utc) => {
+/** A thread on `from` that has had a message, in the VM of `owner`. */
+const startedThread = (
+  id: string,
+  owner: string,
+  now: DateTime.Utc,
+  from: keyof typeof instances,
+) => {
   const threadId = ThreadId.make(id);
-  const providerInstanceId = ProviderInstanceId.make("claudeAgent");
+  const providerInstanceId = ProviderInstanceId.make(from);
   return [
     Fixtures.threadCreatedEvent(
       `event:${id}`,
@@ -56,7 +76,7 @@ const startedThread = (id: string, owner: string, now: DateTime.Utc) => {
     Fixtures.providerThreadUpdatedEvent(
       `event:provider:${id}`,
       Fixtures.makeProviderThread(threadId, ProviderThreadId.make(`provider:${id}`), now, {
-        driver: CLAUDE,
+        driver: instances[from],
         providerInstanceId,
       }),
     ),
@@ -68,22 +88,29 @@ const startedThread = (id: string, owner: string, now: DateTime.Utc) => {
 };
 
 // The rule lets this one through, and the next check stops it: no instance is set up here.
-const PASSED = /"claude_work" cannot run there/;
+const PASSED = /"\w+_work" cannot run there/;
 
 it.effect.each([
-  { vm: "one thread's", to: "codex", refusal: /set up for its first agent/ },
-  { vm: "one thread's", to: "claude_work", refusal: PASSED },
-  { vm: "a shared", to: "codex", refusal: /all use one provider instance/ },
-  { vm: "a shared", to: "claude_work", refusal: /all use one provider instance/ },
-])("$vm VM of Claude asked for $to", ({ vm, to, refusal }) =>
+  { vm: "one thread's", from: "claudeAgent", to: "codex", refusal: /set up for its first agent/ },
+  { vm: "one thread's", from: "claudeAgent", to: "claude_work", refusal: PASSED },
+  { vm: "one thread's", from: "opencode", to: "copilot", refusal: /set up for its first agent/ },
+  { vm: "one thread's", from: "opencode", to: "opencode_work", refusal: PASSED },
+  { vm: "a shared", from: "claudeAgent", to: "codex", refusal: /all use one provider instance/ },
+  {
+    vm: "a shared",
+    from: "claudeAgent",
+    to: "claude_work",
+    refusal: /all use one provider instance/,
+  },
+] as const)("$vm VM of $from asked for $to", ({ vm, from, to, refusal }) =>
   Effect.gen(function* () {
     const events = yield* EventSink.EventSinkV2;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const now = yield* DateTime.now;
     yield* events.write({
       events: [
-        ...startedThread("thread:first", "thread:first", now),
-        ...(vm === "a shared" ? startedThread("thread:second", "thread:first", now) : []),
+        ...startedThread("thread:first", "thread:first", now, from),
+        ...(vm === "a shared" ? startedThread("thread:second", "thread:first", now, from) : []),
       ],
     });
     const exit = yield* Effect.exit(
@@ -96,5 +123,5 @@ it.effect.each([
     );
     const outcome = Exit.isFailure(exit) ? String(exit.cause) : "allowed";
     assert.match(outcome, refusal);
-  }).pipe(Effect.provide(layer)),
+  }).pipe(Effect.provide(layer), Effect.provideService(VmLoginRecipes, recipes)),
 );

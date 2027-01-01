@@ -1,11 +1,14 @@
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
-import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { threadVmId } from "@t3tools/contracts/vm";
 import * as Effect from "effect/Effect";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import { VmLoginRecipes } from "./VmLoginAgents.ts";
 import { vmMembers } from "./VmMembers.ts";
+
+const ACP_DRIVER = ProviderDriverKind.make("acpRegistry");
 
 const driverOf = Effect.fnUntraced(function* (instanceId: ProviderInstanceId) {
   const adapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
@@ -14,6 +17,9 @@ const driverOf = Effect.fnUntraced(function* (instanceId: ProviderInstanceId) {
     Effect.orElseSucceed(() => undefined),
   );
 });
+
+const OTHER_AGENT =
+  "This thread's VM is set up for its first agent. Start a new thread to use another one.";
 
 /**
  * Why a VM thread can't move to another provider instance. A shared VM has one instance's
@@ -30,7 +36,15 @@ export const vmProviderSwitchRefusal = Effect.fn("VmProviderSwitch.refusal")(fun
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   if ((yield* projections.getMessageCount(thread.id)) === 0) return undefined;
   const next = yield* driverOf(instanceId);
-  if (next === undefined || next === (yield* driverOf(thread.providerInstanceId))) return undefined;
+  if (next === undefined) return undefined;
+  if (next === ACP_DRIVER) {
+    // All ACP agents share this driver.
+    const recipes = yield* VmLoginRecipes;
+    const agent = recipes.get(instanceId)?.agent;
+    const same = agent !== undefined && agent === recipes.get(thread.providerInstanceId)?.agent;
+    return same ? undefined : OTHER_AGENT;
+  }
+  if (next === (yield* driverOf(thread.providerInstanceId))) return undefined;
   // An instance that was removed still names its agent in the thread's record.
   const { providerThreads } = yield* projections.getThreadProviderContext(
     thread.id,
@@ -41,5 +55,5 @@ export const vmProviderSwitchRefusal = Effect.fn("VmProviderSwitch.refusal")(fun
       candidate.providerInstanceId === thread.providerInstanceId && candidate.driver === next,
   )
     ? undefined
-    : "This thread's VM is set up for its first agent. Start a new thread to use another one.";
+    : OTHER_AGENT;
 });

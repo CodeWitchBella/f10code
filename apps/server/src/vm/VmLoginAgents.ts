@@ -14,6 +14,8 @@ import * as Effect from "effect/Effect";
 
 /** How one version of an agent is known to run with nothing but the tools that T3 Code gives it. */
 export interface VmLoginRecipe {
+  /** Which agent this is, as all ACP agents share a driver. */
+  readonly agent: string;
   /** The squashfs with the agent's program, which its VM mounts at `/opt/claude`. */
   readonly drive: string;
   /** The hosts that its sign-in and models need. */

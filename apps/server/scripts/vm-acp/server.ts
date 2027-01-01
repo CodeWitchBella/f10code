@@ -54,7 +54,7 @@ const toolOf: VmLoginRecipe["toolOf"] = ({ title }) => {
 };
 
 const recipeOf = ({ drive, hosts, openCode }: Login): VmLoginRecipe => {
-  if (openCode === undefined) return { drive, hosts, toolOf };
+  if (openCode === undefined) return { agent: "scripted", drive, hosts, toolOf };
   const command = openCode.command ?? openCodeRecipe.command;
   return {
     ...openCodeRecipe,

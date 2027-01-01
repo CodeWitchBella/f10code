@@ -169,6 +169,7 @@ const NO_SUCH_TOOL =
   /^No tool named "[^"\n]*" is currently available\. Please use a tool from the available tool list\.$/u;
 
 export const openCodeRecipe = {
+  agent: "opencode",
   command: COMMAND,
   env: ENV,
   toolOf,
