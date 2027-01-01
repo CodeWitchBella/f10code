@@ -64,7 +64,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 
 test(
   "An ACP agent that refuses the model keeps its native session for the next message",
-  { ...WEB, skip: "Its thread needs an ACP agent, and threads run only Claude, in a VM." },
+  { ...WEB, skip: "Its scripted ACP agent runs on this machine, and agents run only in VMs." },
   async ({ t3, app, screen, browser }) => {
     const project = await t3.project("demo");
     const script = NodePath.join(project, "refusing-acp.mjs");

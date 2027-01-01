@@ -46,7 +46,7 @@ const recording = [
 
 test(
   "An ACP question requires the requested number of choices",
-  { ...WEB, skip: "Its thread needs an ACP agent, and threads run only Claude, in a VM." },
+  { ...WEB, skip: "Its scripted ACP agent runs on this machine, and agents run only in VMs." },
   async ({ t3, app, screen }) => {
     const replayAgent = await NodeFSP.readFile(
       new URL("../../apps/server/scripts/dev-replay-agent.ts", import.meta.url),

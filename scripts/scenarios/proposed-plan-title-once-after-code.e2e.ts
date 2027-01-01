@@ -37,7 +37,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 
 test(
   "A proposed plan shows its title once after a leading code example",
-  { ...WEB, skip: "Its thread needs an ACP agent, and threads run only Claude, in a VM." },
+  { ...WEB, skip: "Its scripted ACP agent runs on this machine, and agents run only in VMs." },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo", { "plan-agent.mjs": ACP });
     const restoreSettings = await runPromise(

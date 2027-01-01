@@ -42,7 +42,7 @@ test(
   "A failed history import protects the native session once its T3 thread exists",
   {
     ...WEB,
-    skip: "Settings lists an ACP agent as unavailable, because threads run only Claude, in a VM.",
+    skip: "Settings lists its scripted ACP agent as unavailable, as agents run only in VMs.",
   },
   async ({ t3, app, screen }) => {
     const instanceId = ProviderInstanceId.make("scenario-failed-import-agent");

@@ -60,7 +60,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 
 test(
   "The mode picker follows an ACP agent that switches to the literal sentinel value",
-  { ...WEB, skip: "Its thread needs an ACP agent, and threads run only Claude, in a VM." },
+  { ...WEB, skip: "Its scripted ACP agent runs on this machine, and agents run only in VMs." },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", { "replay.mjs": replay });
     const instanceId = ProviderInstanceId.make("devReplay");

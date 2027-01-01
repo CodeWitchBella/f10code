@@ -58,7 +58,7 @@ const recording = [
 
 test(
   "A live thought keeps the double asterisks of globs and exponents, and code in angle brackets",
-  { ...WEB, skip: "Its thread needs an ACP agent, and threads run only Claude, in a VM." },
+  { ...WEB, skip: "Its scripted ACP agent runs on this machine, and agents run only in VMs." },
   async ({ t3, app, screen }) => {
     const replayAgent = await NodeFSP.readFile(
       new URL("../../apps/server/scripts/dev-replay-agent.ts", import.meta.url),

@@ -52,7 +52,7 @@ test(
   "Load more opens the next ACP session page when its cursor is long",
   {
     ...WEB,
-    skip: "Settings lists an ACP agent as unavailable, because threads run only Claude, in a VM.",
+    skip: "Settings lists its scripted ACP agent as unavailable, as agents run only in VMs.",
   },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo", { "session-agent.mjs": ACP });

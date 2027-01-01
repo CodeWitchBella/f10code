@@ -54,7 +54,7 @@ test(
   "Refreshing native ACP sessions does not bring back a session deleted during the refresh",
   {
     ...WEB,
-    skip: "Settings lists an ACP agent as unavailable, because threads run only Claude, in a VM.",
+    skip: "Settings lists its scripted ACP agent as unavailable, as agents run only in VMs.",
   },
   async ({ t3, app, screen }) => {
     const instanceId = ProviderInstanceId.make("scenario-session-agent");
