@@ -167,6 +167,8 @@ export interface VmProcess {
  * restore. It ends with exit code 255 when its VM stops or boots without restoring.
  */
 export interface VmPersistentProcess extends VmProcess {
+  /** In its guest, where it leads a session of its own. Undefined when it isn't known any more. */
+  readonly pid: Effect.Effect<number | undefined>;
   /**
    * Starts or restores its VM and holds it running until `idle`. False when the process ended,
    * or was lost because its VM stopped or booted without restoring.

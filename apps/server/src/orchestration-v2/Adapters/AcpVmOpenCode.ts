@@ -113,6 +113,15 @@ const ENV = {
   OPENCODE_DISABLE_FREE_MODELS: "1",
 };
 
+// It holds a lock while it asks for a new token, and touches it every 20 seconds. `$agent` are its processes.
+const RENEWING = `for lock in $(find "$HOME/.local/state/opencode/locks" -mindepth 1 -maxdepth 1 -name '*.lock' 2>/dev/null); do
+  [ -n "$(find "$lock" -mmin -1 2>/dev/null)" ] || continue
+  holder=$(sed -n 's/.*"pid":\\([0-9]*\\).*/\\1/p' "$lock/meta.json" 2>/dev/null)
+  [ -n "$holder" ] || exit 0
+  case " $(echo $agent) " in *" $holder "*) exit 0 ;; esac
+done
+exit 1`;
+
 const TOOL_NAME = new RegExp(
   `^(${WORK_SERVER}|${T3_SERVER}|${USER_SERVER.slice(0, -1)})_(.+)$`,
   "u",
@@ -187,6 +196,7 @@ export const openCodeRecipe = {
   ownEnv: { OPENCODE_CONFIG: "/etc/opencode-without-tools.json" },
   toolOf,
   neverRan: (answer) => NO_SUCH_TOOL.test(answer),
+  renewing: RENEWING,
   commands: new Set(["compact"]),
   defaultMode: "build",
   explain,

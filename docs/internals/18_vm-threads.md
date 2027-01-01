@@ -328,7 +328,9 @@ such an agent runs in a VM of its own, one for each provider instance, and works
   The agent's stderr is dropped, since the host would log it.
 - **It never hibernates.** A sign-in renewed after a snapshot would be undone by restoring it, and most can be renewed once.
   For the same reason the VM writes to its disk every second: a database there calls a sign-in saved long before it is.
-- **Its memory is shared by all threads of the instance,** each with a process of its own, which ends when its thread rests, and only the computer's memory limits it. It gives
+  And an agent isn't ended while it renews one (`renewing` in its recipe), since the old sign-in can be used up by then.
+- **Its memory is shared by all threads of the instance,** each with a process of its own, which ends when its thread rests, and the computer's memory limits it, up to
+  64 GiB (with `vm.overcommit_memory=2` it may not start). It gives
   back what its agents free, through a balloon device. A VM that hibernates must not get one without a look at its snapshots. Folders in memory
   need a size of their own, since Linux would allow them half of the computer's memory.
 - **It outlives threads.** A deleted thread's VM takes its history with it, but the agent's is here, so the agent is asked to

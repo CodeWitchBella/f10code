@@ -38,6 +38,11 @@ export interface VmLoginRecipe {
    * the first word of one ends the agent.
    */
   readonly neverRan?: (answer: string) => boolean;
+  /**
+   * Shell that succeeds while one of the processes `$agent`, which stand still, is renewing the sign-in.
+   * Ended then, it could lose the only token that still works.
+   */
+  readonly renewing?: string;
   /** Its commands that end with their turn. All others are refused; without it, none is. */
   readonly commands?: ReadonlySet<string>;
   /** The mode of a new session, which one that is opened again goes back to. */

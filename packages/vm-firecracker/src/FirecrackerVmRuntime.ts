@@ -500,6 +500,9 @@ interface ScannedUsage extends HibernationUsage {
   readonly vmId: VmId | undefined;
 }
 
+/** 1.6% of it is taken at once, and an idle agent of OpenCode's takes 250 MiB. */
+const LOGIN_VM_MAX_MEMORY_MIB = 64 * 1024;
+
 /** A `spawnPersistent` process: it outlives its VM's hibernations, not its stops. */
 interface PersistentProcess {
   readonly child: GuestAgent.GuestAgentDetachable;
@@ -2258,7 +2261,9 @@ const make = Effect.gen(function* () {
         ...(isLoginVm ? [LOGIN_VM_BOOT_ARGS] : []),
       ].join(" ");
     // All threads of a provider share its login VM, so only the computer's memory limits it.
-    const memoryMib = isLoginVm ? Math.floor(totalMemoryBytes() / 1024 ** 2) : settings.memoryMib;
+    const memoryMib = isLoginVm
+      ? Math.min(Math.floor(totalMemoryBytes() / 1024 ** 2), LOGIN_VM_MAX_MEMORY_MIB)
+      : settings.memoryMib;
     const startFailure = (cause: { readonly message: string }) =>
       new VmBootError({ vmId, stage: "start", cause, detail: cause.message });
     const agentDrive = yield* agentDrives
@@ -2817,6 +2822,7 @@ const make = Effect.gen(function* () {
       stderr: child.stderr.pipe(Stream.mapError(commandError)),
       exitCode: child.exit.pipe(Effect.map((exit) => exit.code)),
       exit: child.exit,
+      pid: child.session,
       // A hibernated one is not woken to be killed: its agent ends it after the next restore.
       kill: Effect.fn("VmRuntime.killPersistent")(function* (signal: VmSignal = "SIGTERM") {
         if (yield* child.attached) {

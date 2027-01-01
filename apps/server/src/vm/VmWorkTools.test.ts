@@ -79,6 +79,7 @@ const hostGuest = (home: string): VmHandle => {
           wake: Effect.succeed(true),
           stillRuns: Effect.succeed(true),
           idle: Effect.void,
+          pid: Effect.undefined,
         };
       }),
     exec: unused,

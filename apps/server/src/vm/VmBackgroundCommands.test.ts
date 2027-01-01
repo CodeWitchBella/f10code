@@ -40,6 +40,7 @@ const setup = (vmFailed = false) =>
         wake: Effect.sync(() => log.push(`wake ${id}`) > 0),
         stillRuns: Effect.succeed(true),
         idle: Effect.sync(() => void log.push(`idle ${id}`)),
+        pid: Effect.undefined,
       };
       const handle: VmHandle = {
         vmId: VmId.make(threadId),

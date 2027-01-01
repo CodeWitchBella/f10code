@@ -36,7 +36,9 @@ import {
 import * as EffectAcpErrors from "effect-acp/errors";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -45,6 +47,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -157,20 +160,103 @@ const NOTICE_END_TIMEOUT = "10 seconds";
 /** How long the VM stays awake for the agent to answer a request that isn't work. */
 const AWAKE_FOR_ANSWER = "10 seconds";
 
+const RENEWS = 3;
+/** Ends the session `$1`, but not while it renews its sign-in, which can't begin once it stands still. */
+const endUnlessRenewing = (renewing: string) => `session=$1
+# With what it started, which can have sessions of their own.
+agent=$(ps -eo pid=,ppid=,sid= | awk -v session="$1" '{ parent[$1] = $2; of[$1] = $3 }
+END { for (pid in parent) { for (up = pid; up > 1 && of[up] != session;) up = parent[up]; if (up > 1) print pid } }')
+[ -n "$agent" ] || exit 1
+kill -STOP $agent
+trap 'kill -CONT $agent 2>/dev/null' EXIT
+sleep 0.05
+if ( ${renewing} ); then exit ${RENEWS}; fi
+pkill -TERM -s "$session"
+exit 0`;
+/** One that takes longer to end is killed. OpenCode gives itself 10 seconds. */
+const END_TIMEOUT = "5 seconds";
+/** A renewal takes less than a second, unless nobody answers it. */
+const RENEWAL_TIMEOUT = "5 seconds";
+
+/** True once the agent was told to end, false while it may not. */
+const endAgent = Effect.fn("AcpVm.endAgent")(function* (
+  handle: VmHandle,
+  process: VmPersistentProcess,
+  renewing: string | undefined,
+) {
+  const pid = yield* process.pid;
+  const code =
+    renewing === undefined || pid === undefined
+      ? undefined
+      : yield* handle
+          .exec({
+            command: ["/bin/bash", "-c", endUnlessRenewing(renewing), "bash", String(pid)],
+            cwd: VM_GUEST_HOME,
+          })
+          .pipe(
+            Effect.map(({ exitCode }) => exitCode),
+            Effect.orElseSucceed(() => undefined),
+          );
+  if (code === RENEWS) return false;
+  if (code !== 0) yield* Effect.ignore(process.kill());
+  return true;
+});
+
 /**
  * Keeps the VM awake for the agent's work and for each message to it. A VM that hibernated before
- * the answer would keep both sides waiting, since nothing else wakes it. `atRest` runs when nothing
- * needs the agent.
+ * the answer would keep both sides waiting, since nothing else wakes it. With `end`, an agent that
+ * nothing needs ends instead, and every message from then on fails.
  */
 const keepAwake = Effect.fnUntraced(function* (
   process: VmPersistentProcess,
-  atRest: Effect.Effect<void>,
+  end?: Effect.Effect<boolean>,
 ) {
   const scope = yield* Effect.scope;
   // It holds its VM from its start.
   let working = true;
   let asking = 0;
-  const rest = Effect.suspend(() => (working || asking > 0 ? Effect.void : atRest));
+  const needed = () => working || asking > 0;
+  let ended = false;
+  const ending = Semaphore.makeUnsafe(1);
+  const killed = Effect.as(Effect.ignore(process.kill()), true);
+  const endNow = Effect.suspend(() => (ended ? Effect.succeed(true) : (end ?? killed))).pipe(
+    Effect.tap((done) =>
+      Effect.gen(function* () {
+        if (ended || !done) return;
+        ended = true;
+        yield* Effect.ignore(process.kill("SIGKILL")).pipe(
+          Effect.delay(END_TIMEOUT),
+          Effect.forkIn(scope),
+        );
+      }),
+    ),
+  );
+  const endWhenItCan = ending
+    .withPermit(Effect.suspend(() => (needed() ? Effect.succeed(true) : endNow)))
+    .pipe(
+      Effect.repeat({ schedule: Schedule.spaced("1 second"), until: (done) => done }),
+      Effect.forkIn(scope),
+      Effect.asVoid,
+    );
+  const rest = Effect.suspend(() =>
+    needed() ? Effect.void : end === undefined ? process.idle : endWhenItCan,
+  );
+  const endedWithin = (limit: Duration.Input) =>
+    ending
+      .withPermit(endNow)
+      .pipe(
+        Effect.repeat({ schedule: Schedule.spaced("1 second"), until: (done) => done }),
+        Effect.timeoutOption(limit),
+        Effect.map(Option.isSome),
+      );
+  if (end !== undefined) {
+    // Before the process, which its scope ends whatever it does. In a fiber, as no limit works in a finalizer's own.
+    yield* Effect.addFinalizer(() =>
+      Effect.flatMap(process.stillRuns, (runs) =>
+        runs ? endedWithin(RENEWAL_TIMEOUT) : Effect.void,
+      ).pipe(Effect.forkDetach, Effect.flatMap(Fiber.await)),
+    );
+  }
   return {
     /** Fails when the agent ended with its VM. */
     before: Effect.fnUntraced(function* (holds: boolean) {
@@ -182,9 +268,13 @@ const keepAwake = Effect.fnUntraced(function* (
           asking -= 1;
         }).pipe(Effect.andThen(rest), Effect.delay(AWAKE_FOR_ANSWER), Effect.forkIn(scope));
       }
-      const alive = yield* process.wake.pipe(
-        Effect.mapError((cause) => processError("wake", cause.message, cause)),
-      );
+      // One that is being ended is ended by then, or goes on.
+      yield* ending.withPermit(Effect.void);
+      const alive =
+        !ended &&
+        (yield* process.wake.pipe(
+          Effect.mapError((cause) => processError("wake", cause.message, cause)),
+        ));
       if (!alive) {
         const ended = new AcpVmRefusedError({ reason: "ended" });
         return yield* processError("wake", ended.message, ended);
@@ -194,6 +284,8 @@ const keepAwake = Effect.fnUntraced(function* (
       working = false;
       return rest;
     }),
+    /** Also one that is needed. Gives up, with false, on one that can't end for long. */
+    end: endedWithin("30 seconds"),
   };
 });
 
@@ -228,6 +320,7 @@ interface AgentHome {
   readonly login?: Parameters<typeof makeAcpVmWire>[0]["login"] & {
     /** A line of the agent's, without the process's token. */
     readonly hideToken: (line: string) => string;
+    readonly renewing?: string | undefined;
     /** The process has ended, and its token with it. */
     readonly end: Effect.Effect<void>;
   };
@@ -291,6 +384,7 @@ const openLoginHome = Effect.fn("AcpVm.openLoginHome")(function* (
       stopCalls: work.stopCalls,
       projectInstructions: work.projectInstructions,
       news: commands.news,
+      renewing: recipe.renewing,
       // Its VM can end without a shutdown, and what an agent just wrote is on no disk yet.
       afterPrompt: handle.spawn({ command: ["sync"], cwd: VM_GUEST_HOME, env: {} }).pipe(
         Effect.flatMap(({ exit }) => exit),
@@ -438,8 +532,10 @@ const makeOpenInVm = Effect.fnUntraced(function* (
         }
         // A login VM runs on for as long as any thread of its provider works, and would keep the agents
         // of all others in memory. The next message starts another one.
-        const atRest = login === undefined ? process.idle : Effect.ignore(process.kill());
-        const awake = yield* keepAwake(process, atRest);
+        const awake = yield* keepAwake(
+          process,
+          login && endAgent(home.handle, process, login.renewing),
+        );
         const noticed = Deferred.await(terminated).pipe(
           Effect.timeoutOption(NOTICE_END_TIMEOUT),
           Effect.asVoid,
@@ -453,8 +549,7 @@ const makeOpenInVm = Effect.fnUntraced(function* (
           ),
           dropOldServers: Effect.gen(function* () {
             if (!(yield* wire.hasOtherServers)) return;
-            yield* Effect.ignore(process.kill());
-            yield* noticed;
+            if (yield* awake.end) yield* noticed;
           }),
         };
         yield* Effect.acquireRelease(
@@ -797,7 +892,8 @@ const makeOwnRuns = Effect.fnUntraced(function* (
       env: home.env,
       cwd: home.startsIn,
     });
-    return yield* guardedHandle(process, wire, yield* keepAwake(process, process.idle), login);
+    const awake = yield* keepAwake(process, endAgent(handle, process, recipe.renewing));
+    return yield* guardedHandle(process, wire, awake, login);
   });
   const context = yield* Effect.context<Effect.Services<ReturnType<typeof spawnFor>>>();
   const inLoginVm =
