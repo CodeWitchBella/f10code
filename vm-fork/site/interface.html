@@ -3,19 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>An inbox for Claude's work · F10 Code</title>
+    <title>An inbox for your agents' work · F10 Code</title>
     <meta
       name="description"
-      content="F10 Code is a Linux app for Claude Code, Codex and OpenCode. Send Claude an idea or a ticket. It comes back done, and you decide: merge, drop, review or send it back."
+      content="F10 Code is a Linux app for Claude Code, Codex and OpenCode. Send an agent an idea or a ticket. It comes back done, and you decide: merge, drop, review or send it back."
     />
     <link rel="canonical" href="https://f10code.app/interface" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="F10 Code" />
     <meta property="og:url" content="https://f10code.app/interface" />
-    <meta property="og:title" content="An inbox for Claude's work" />
+    <meta property="og:title" content="An inbox for your agents' work" />
     <meta
       property="og:description"
-      content="Send Claude an idea or a ticket. It comes back done, and you decide what happens next."
+      content="Send an agent an idea or a ticket. It comes back done, and you decide what happens next."
     />
     <meta property="og:image" content="https://f10code.app/img/social.png" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -591,10 +591,10 @@
             <span>Just send it.</span> <span><em>It comes back.</em></span>
           </h1>
           <p class="lede">
-            You have an idea, a ticket or a request from someone. Send it to Claude and do something
-            else. When the work is done, it's back in your inbox and you decide: merge it, drop it,
-            have it reviewed or send it back. F10 Code is a Linux app for Claude Code, Codex and
-            OpenCode.
+            You have an idea, a ticket or a request from someone. Send it to an agent and do
+            something else. When the work is done, it's back in your inbox and you decide: merge it,
+            drop it, have it reviewed or send it back. F10 Code is a Linux app for Claude Code,
+            Codex and OpenCode.
           </p>
           <div
             class="app"
@@ -681,7 +681,7 @@
                 <p class="field">Paste the secret</p>
                 <span class="fake main">Give to this VM</span><span class="fake">Decline</span>
               </div>
-              <p>Claude can use the login on that host, but never sees it.</p>
+              <p>The agent can use the login on that host, but never sees it.</p>
             </div>
             <p class="so">
               Pick an active thread. It's a drawing, so the buttons inside don't work.
@@ -701,13 +701,13 @@
               <h3>An idea</h3>
               <p>
                 Type it or say it, from your computer or your phone. Thought of something else? Send
-                another message while Claude works.
+                another message while the agent works.
               </p>
             </div>
             <div>
               <h3>A request from someone</h3>
               <p>
-                Paste their message. Add the screenshot, the log or the PDF they sent you. Claude
+                Paste their message. Add the screenshot, the log or the PDF they sent you. The agent
                 can start before you've looked into it yourself.
               </p>
             </div>
@@ -742,12 +742,12 @@
 
       <section id="work">
         <div class="wrap">
-          <h2>Claude takes it from there</h2>
+          <h2>The agent takes it from there</h2>
           <p class="lede">
-            Each task gets a VM and a Git branch of its own, without your files or logins. So Claude
-            doesn't ask before every command, and you can send the next task right away. It writes
-            the code and runs the tests. Ask for a pull request on GitHub, and it also fixes the
-            checks that fail.
+            Each task gets a VM and a Git branch of its own, without your files or logins. So the
+            agent doesn't ask before every command, and you can send the next task right away. It
+            writes the code and runs the tests. Ask for a pull request on GitHub, and it also fixes
+            the checks that fail.
           </p>
           <p class="lede more">It comes back early only when it needs something from you:</p>
           <div class="points">
@@ -780,7 +780,7 @@
               <h3>A login</h3>
               <p>
                 Paste the key into the app, not the chat. F10 Code adds it to requests for that
-                host, outside the VM. Claude can use it but never sees it.
+                host, outside the VM. The agent can use it but never sees it.
               </p>
             </div>
           </div>
@@ -791,8 +791,8 @@
         <div class="wrap">
           <h2>Decide what happens next</h2>
           <p class="lede">
-            When Claude is done, the thread moves back to the top of your list. You usually do one
-            of four things.
+            When the agent is done, the thread moves back to the top of your list. You usually do
+            one of four things.
           </p>
           <div class="points">
             <div>
@@ -804,14 +804,14 @@
             <div>
               <h3>Drop it</h3>
               <p>
-                Close the pull request or settle the thread. Claude worked in a VM, so there's
+                Close the pull request or settle the thread. The agent worked in a VM, so there's
                 nothing to clean up in your project folder.
               </p>
             </div>
             <div>
               <h3>Have it reviewed</h3>
               <p>
-                Ask for a second Claude to go through the change, in the same VM or a new one. Or
+                Ask for a second agent to go through the change, in the same VM or a new one. Or
                 request a review from a person on your team.
               </p>
             </div>
@@ -819,7 +819,7 @@
               <h3>Send it back</h3>
               <p>
                 Say what's missing, or select lines in the diff and comment on them. Your comments
-                go to Claude in one message, and it gets back to work.
+                go to the agent in one message, and it gets back to work.
               </p>
             </div>
           </div>
@@ -885,14 +885,15 @@
             <div>
               <h3>Look at the chart</h3>
               <p>
-                Ask which plan sells best and Claude can answer with a chart. Diagrams, mockups,
+                Ask which plan sells best and the agent can answer with a chart. Diagrams, mockups,
                 images and PDFs show up in the thread too.
               </p>
             </div>
             <div>
               <h3>Open a terminal</h3>
               <p>
-                Every task's VM has one, in the folder Claude works in. Run the tests yourself, or
+                Every task's VM has one, in the folder the agent works in. Run the tests yourself,
+                or
                 <a href="/isolation">try to break out</a>.
               </p>
             </div>
@@ -933,16 +934,18 @@
             <div>
               <h3>Can't a terminal show many sessions?</h3>
               <p>
-                It can. <a href="https://code.claude.com/docs/en/agent-view">claude agents</a> lists
-                them and shows which need you. F10 Code puts the diff, the page and the pull request
-                beside each one, and runs each in a VM. You can also open a terminal in every VM.
+                It can. Claude Code's
+                <a href="https://code.claude.com/docs/en/agent-view">agent view</a>, for example,
+                lists them and shows which need you. F10 Code puts the diff, the page and the pull
+                request beside each one, and runs each in a VM. You can also open a terminal in
+                every VM.
               </p>
             </div>
             <div>
-              <h3>Is it still Claude Code?</h3>
+              <h3>Is it still the agent I know?</h3>
               <p>
-                Yes. It runs Anthropic's Claude Code with your own Claude subscription or API key.
-                Your CLAUDE.md, skills and plugins come along. Your settings.json doesn't.
+                Yes. It runs the real Claude Code with your own subscription or API key. Your
+                instructions, skills and plugins come along. Your settings.json doesn't.
                 <!-- Remove when Stable has them: after f10-promote puts out 0.1.18-f10.142 or later -->
                 Codex and OpenCode work too, on Nightly for now, without your own settings and
                 instructions.
@@ -956,18 +959,18 @@
               </p>
             </div>
             <div>
-              <h3>What if Claude misunderstands me?</h3>
+              <h3>What if the agent misunderstands me?</h3>
               <p>
                 On desktop or in a browser, edit your earlier message and continue from there.
-                Changes it made to the files stay, so tell Claude if you want them undone.
+                Changes it made to the files stay, so tell the agent if you want them undone.
               </p>
             </div>
             <div>
-              <h3>How is it different from Claude's own app?</h3>
+              <h3>How is it different from an agent's own app?</h3>
               <p>
-                <a href="https://code.claude.com/docs/en/desktop">Claude's app</a> has diffs and
-                previews too. Its local sessions run right on your computer. Here, each one runs in
-                a VM.
+                <a href="https://code.claude.com/docs/en/desktop">Claude's app</a>, for example, has
+                diffs and previews too. Its local sessions run right on your computer. Here, each
+                one runs in a VM.
               </p>
             </div>
             <div>

@@ -1257,7 +1257,7 @@
             <div
               class="screen"
               role="img"
-              aria-label="The F10 Code app. Its sidebar lists four threads in three projects. In the open one, Claude ran a script from an issue, and a notice says the VM network policy blocked a request to paste.evil.example, with a button to allow the host. Claude then fixed the bug and warned about the script."
+              aria-label="The F10 Code app. Its sidebar lists four threads in three projects. In the open one, the agent ran a script from an issue, and a notice says the VM network policy blocked a request to paste.evil.example, with a button to allow the host. The agent then fixed the bug and warned about the script."
             >
               <iframe src="img/app.html" title="F10 Code" sandbox inert></iframe>
             </div>
@@ -1433,8 +1433,8 @@
               <div>
                 <h3>It can't read your files</h3>
                 <p>
-                  The VM gets its own disk with a clone of the thread's branch. Of your own Claude
-                  setup, only CLAUDE.md, skills and plugins are copied in, and you can turn that
+                  The VM gets its own disk with a clone of the thread's branch. Of your own agent
+                  setup, only instructions, skills and plugins are copied in, and you can turn that
                   off. Other projects stay out, and so do uncommitted changes, unless you include
                   them.
                 </p>
@@ -1521,8 +1521,8 @@
                 <p>
                   None of your keys, tokens or logins are in the task's VM, so nothing that runs
                   there can send them to anyone, the AI company included. What does go there is what
-                  the agent works with: your prompts, the project's code and, with Claude, your
-                  CLAUDE.md, skills and plugins, along with any secrets written in them. F10 Code
+                  the agent works with: your prompts, the project's code and the instructions,
+                  skills and plugins you let in, along with any secrets written in them. F10 Code
                   itself has no telemetry and no accounts.
                 </p>
               </div>
@@ -1642,8 +1642,8 @@
               <div>
                 <h3>It does the whole job</h3>
                 <p>
-                  Claude writes the code, runs the tests and opens the pull request on GitHub. Ask
-                  it to wait for the checks, and it fixes what fails.
+                  The agent writes the code, runs the tests and opens the pull request on GitHub.
+                  Ask it to wait for the checks, and it fixes what fails.
                 </p>
               </div>
             </div>
@@ -1674,8 +1674,7 @@
             </div>
           </div>
           <p class="section-lede">
-            It's still the real Claude Code, Codex or OpenCode, and every task's VM has a terminal
-            too.
+            It's still the agent you already use, and every task's VM has a terminal too.
             <a href="/interface">See how it works, step by step</a>.
           </p>
         </div>
@@ -2158,7 +2157,7 @@ f10 pair</pre>
         <p>
           <a href="https://github.com/CodeWitchBella/f10code/tree/main">Source</a> ·
           <a href="/isolation">How the isolation works</a> ·
-          <a href="/interface">An inbox for Claude's work</a> ·
+          <a href="/interface">An inbox for your agents' work</a> ·
           <a href="/remote">How remote access works</a> ·
           <a href="/differences">Differences from T3 Code</a> ·
           <a href="/legal">Legal</a>
