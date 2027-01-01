@@ -41,8 +41,7 @@ export const makeOpenCodeDrives = (options: {
   }).pipe(
     Effect.map((drives) => ({
       version: agent.version,
-      /** The drive, when it was made before. */
-      find: drives.find(agent.version),
+      isMade: drives.isMade(agent.version),
       ensure: drives.ensure(agent),
       /** Removes those of earlier servers' pins. */
       sweep: drives.sweep(new Set([agent.version])),

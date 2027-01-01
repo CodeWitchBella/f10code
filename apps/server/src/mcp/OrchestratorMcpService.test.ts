@@ -93,6 +93,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import { buildUnavailableProviderSnapshot } from "../provider/unavailableProviderSnapshot.ts";
@@ -2331,6 +2332,23 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             "Driver 'forkOnly' is not registered in this build.",
             "Provider instance is disabled.",
           ]);
+
+          const asked: Array<string> = [];
+          const instance = (id: string, more: object = {}) => ({
+            instanceId: ProviderInstanceId.make(id),
+            refreshModels: () => Effect.sync(() => void asked.push(id)),
+            ...more,
+          });
+          yield* service.capabilities(scope, { refresh: true }).pipe(
+            Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+              ...({} as ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]),
+              listInstances: Effect.succeed([
+                instance("codex"),
+                instance("acpRegistry", { refreshModelsForUserOnly: true }),
+              ] as never),
+            }),
+          );
+          assert.deepEqual(asked, ["codex"]);
         }).pipe(
           Effect.provide(
             layerOrchestratorMcp({

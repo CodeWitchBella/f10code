@@ -1085,7 +1085,11 @@ const refusalOf = (settings: AcpRegistrySettings, commands: boolean) => {
 /** An OpenCode instance as it is known without starting its VM. */
 const snapshotOfOpenCode = (
   snapshot: ServerProvider,
-  { signedIn, models }: Effect.Success<Effect.Success<ReturnType<typeof makeAcpVmSignIn>>["state"]>,
+  {
+    signedIn,
+    models,
+    checked,
+  }: Effect.Success<Effect.Success<ReturnType<typeof makeAcpVmSignIn>>["state"]>,
   { freeModels, downloaded }: { readonly freeModels: boolean; readonly downloaded: boolean },
 ): ServerProvider => {
   const usable = signedIn.length > 0 || freeModels;
@@ -1095,7 +1099,7 @@ const snapshotOfOpenCode = (
     ...(OPENCODE_ICON_URL === null ? {} : { iconUrl: OPENCODE_ICON_URL }),
     version: OPENCODE_VERSION,
     // A new version of T3 Code can bring one of OpenCode's, which the next turn downloads.
-    installed: downloaded || usable,
+    installed: downloaded || usable || !checked,
     auth:
       signedIn.length > 0
         ? {
@@ -1103,7 +1107,11 @@ const snapshotOfOpenCode = (
             label: signedIn.map(({ name }) => name).join(", "),
             canLogout: true,
           }
-        : { status: freeModels ? "unknown" : "unauthenticated", canLogout: false },
+        : // Signing out deletes what nobody could read, too.
+          {
+            status: freeModels || !checked ? "unknown" : "unauthenticated",
+            canLogout: !checked,
+          },
     setup: { canInstall: false, canAuthenticate: snapshot.enabled },
     supportsVmIsolation: snapshot.enabled && usable,
     // An agent that runs since before the last look can lack models, but knows more of those it has.
@@ -1129,9 +1137,11 @@ const snapshotOfOpenCode = (
           }
         : {
             status: "warning",
-            message: downloaded
-              ? "Sign in to GitHub Copilot, ChatGPT or an API key to use OpenCode."
-              : "OpenCode isn't downloaded yet. Signing in downloads it.",
+            message: !checked
+              ? "T3 Code doesn't know whether OpenCode is signed in. Refresh the provider status, or sign out to delete a sign-in that may be there."
+              : downloaded
+                ? "Sign in to GitHub Copilot or ChatGPT, or add an API key, to use OpenCode."
+                : "OpenCode isn't downloaded yet. Signing in downloads it.",
           }),
   };
 };
@@ -1223,12 +1233,19 @@ export const withAcpVm = <R>(driver: AnyProviderDriver<R>): AnyProviderDriver<R 
               ).pipe(Stream.mapEffect(inVm)),
             },
             orchestrationAdapter: adapter,
-            vmEndAgents: endAgents("removed"),
+            vmRemoveWith: (remove) => {
+              const ended = Effect.andThen(endAgents("removed"), remove);
+              return signIn?.removeWith(ended) ?? ended;
+            },
             textGeneration: noTexts,
             ...own?.runs,
             ...(signIn === undefined
               ? {}
-              : { auth: signIn.auth, refreshModels: signIn.refreshModels }),
+              : {
+                  auth: signIn.auth,
+                  refreshModels: signIn.refreshModels,
+                  refreshModelsForUserOnly: true,
+                }),
           };
         }),
       };

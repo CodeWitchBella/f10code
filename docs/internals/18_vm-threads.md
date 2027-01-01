@@ -321,11 +321,14 @@ user writes in the settings may choose a program.
   for the same reason. What is offered also decides which hosts the VM reaches.
 - **A sign-in is OpenCode's own command at a terminal,** one fixed command for each method and never a shell, since the user's keys go straight
   to it. Its output can hold a code or a pasted key, so nothing of it goes to a log, an error or the disk. Cancelling it, a client that stays
-  away and a VM that dies each end it. What was saved by then is looked up again, since a user who cancelled has to know of a sign-in to remove it.
+  away and a VM that dies each end it. OpenCode can have saved it by then, so T3 Code writes down that it doesn't know before the terminal opens, looks
+  again however it ends, and lets the user sign out as long as it can't tell. A sign-in that is hidden is one that nobody can delete.
 - **Signing out deletes the VM.** OpenCode's own sign-out leaves the token readable in its database file. So it is for all accounts of the
   instance, and its threads go on with their history told again. It ends nothing at the vendor.
 - **T3 Code keeps what the VM said last,** so that showing an instance starts none: what it is signed in to and its models, next to the VMs and
-  without a secret. It asks again after a sign-in and when the user refreshes, never by itself. What it kept counts only while the VM's disk is there.
+  without a secret. It asks again after a sign-in, when the user refreshes, and for free models once as they are switched on and after a sign-out, but never
+  because the server starts or an agent asks for the providers. What it kept counts only while the VM's disk is there, and is dropped when read without one. A look that
+  began before a sign-out or a removal is ended by it, as it would save the old answer or make the VM anew.
 - **No agent works on after its turn.** An agent's typed command can end its turn at once and go on, where T3 Code sees no tool call and
   Stop does nothing. So the wire refuses those that the recipe doesn't name (`commands`).
 - **A background command belongs to the thread, not to the agent.** It runs in the thread's VM, so it holds that one awake and not the

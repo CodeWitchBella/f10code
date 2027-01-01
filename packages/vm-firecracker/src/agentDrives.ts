@@ -161,6 +161,8 @@ export const makeAgentDrives = Effect.fnUntraced(function* (options: {
   return {
     /** The drive for `version`, when it was made before. */
     find: (version: string) => withVersionLock(version, find(version)),
+    /** Whether there is one now. Unlike `find`, it doesn't wait for a download. */
+    isMade: (version: string) => Effect.map(find(version), (file) => file !== undefined),
     /** Every version with a drive. */
     versions,
     /** Whether this home ever had a drive, counting those sweeps will remove. */

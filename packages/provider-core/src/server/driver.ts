@@ -89,6 +89,8 @@ export interface ProviderInstance {
    */
   readonly workspaceRescans?: Stream.Stream<string>;
   readonly refreshModels?: () => Effect.Effect<void, ProviderDriverError>;
+  /** It starts a VM and asks with the user's accounts, so an agent's request doesn't call it. */
+  readonly refreshModelsForUserOnly?: true;
   readonly invalidateCaches?: Effect.Effect<void>;
   /** Stops idle processes T3 keeps running from the binary an update is about to replace. */
   readonly beforeUpdate?: Effect.Effect<void>;
@@ -128,8 +130,8 @@ export interface ProviderInstance {
     threadId: ThreadId,
     sessionIds: ReadonlyArray<string>,
   ) => Effect.Effect<void, AcpRegistryOperationError>;
-  /** Ends its agents because it is removed, which their turns then say. */
-  readonly vmEndAgents?: Effect.Effect<void>;
+  /** Runs `remove`, which takes it out of the settings, with what it has to do before and after. */
+  readonly vmRemoveWith?: <A, E, R>(remove: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   /** Its text generation can investigate a checkout read-only, which review guides need. */
   readonly investigatesCheckout?: boolean;
   readonly auth?: ProviderAuthController;

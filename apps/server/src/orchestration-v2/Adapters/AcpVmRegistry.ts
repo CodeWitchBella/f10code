@@ -78,10 +78,7 @@ const layerDrive = Layer.effect(
       searchPath: PATH,
     });
     return {
-      isMade: drives.find.pipe(
-        Effect.map((drive) => drive !== undefined),
-        Effect.provideContext(context),
-      ),
+      isMade: Effect.provideContext(drives.isMade, context),
       ensure: drives.ensure.pipe(
         Effect.mapError(
           (cause) =>

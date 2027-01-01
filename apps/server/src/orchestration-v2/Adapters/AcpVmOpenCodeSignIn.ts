@@ -14,10 +14,15 @@ interface SignInMethod extends Pick<ProviderAuthMethod, "id" | "name" | "descrip
   readonly hosts: ReadonlyArray<string>;
 }
 
-const apiKey = (integration: string, name: string, host: string): SignInMethod => ({
+const apiKey = (
+  integration: string,
+  name: string,
+  host: string,
+  description: string | null = null,
+): SignInMethod => ({
   id: `${integration}-key`,
   name: `${name} API key`,
-  description: null,
+  description,
   integration,
   method: "key",
   hosts: [host],
@@ -39,12 +44,17 @@ export const OPENCODE_SIGN_INS: ReadonlyArray<SignInMethod> = [
   {
     id: "chatgpt",
     name: "ChatGPT",
-    description: "Shows a code to enter at openai.com.",
+    description: "Shows a code to enter at openai.com. Used in place of an OpenAI API key.",
     integration: "openai",
     method: "chatgpt-headless",
     hosts: ["auth.openai.com", "chatgpt.com"],
   },
-  apiKey("openai", "OpenAI", "api.openai.com"),
+  apiKey(
+    "openai",
+    "OpenAI",
+    "api.openai.com",
+    "Used in place of ChatGPT, and billed by what you use.",
+  ),
   apiKey("anthropic", "Anthropic", "api.anthropic.com"),
   apiKey("google", "Google Gemini", "generativelanguage.googleapis.com"),
   apiKey("xai", "xAI", "api.x.ai"),
@@ -52,6 +62,15 @@ export const OPENCODE_SIGN_INS: ReadonlyArray<SignInMethod> = [
 ];
 
 export const OPENCODE_SIGN_IN_HOSTS = [...new Set(OPENCODE_SIGN_INS.flatMap(({ hosts }) => hosts))];
+
+/** The entry here for an account of OpenCode's, whose `auth list` tells a key from a sign-in. */
+export const openCodeAccountOf = (integration: string, method: string | undefined) => {
+  const found = OPENCODE_SIGN_INS.find(
+    (signIn) =>
+      signIn.integration === integration && (signIn.method === "key") === (method === "key"),
+  );
+  return found === undefined ? undefined : { id: found.id, name: found.name };
+};
 
 /** Where the models are that need no account. */
 export const OPENCODE_FREE_HOST = "opencode.ai";

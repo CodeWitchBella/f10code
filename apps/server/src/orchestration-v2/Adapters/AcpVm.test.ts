@@ -21,7 +21,7 @@ import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
-import { vmGuestProxyEnv } from "@t3tools/vm-firecracker/runtime";
+import { vmGuestProxyEnv, VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -53,6 +53,10 @@ const settings = Schema.decodeSync(AcpRegistryDriver.configSchema)({
   // The host has one too, so nothing but the driver keeps it from starting there.
   commandPath: "/bin/sh",
   commandArgs: ["--acp"],
+});
+const openCodeSettings = Schema.decodeSync(AcpRegistryDriver.configSchema)({
+  source: "registry",
+  agentId: "opencode",
 });
 const hostSpawns: Array<unknown> = [];
 const hostReads: Array<string> = [];
@@ -357,7 +361,7 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
         "orchestrationAdapter",
         "snapshot",
         "textGeneration",
-        "vmEndAgents",
+        "vmRemoveWith",
       ]);
 
       assert.deepEqual(hostSpawns, []);
@@ -401,6 +405,35 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
   );
 
   // What goes around Effect's services, which the test above can't see.
+  it.effect("lets the user sign out of an OpenCode whose sign-in nobody could read", () =>
+    Effect.gen(function* () {
+      const runtime = yield* VmRuntime;
+      const unread = ProviderInstanceId.make("acp-unread");
+      yield* runtime.loginVm(unread);
+      const snapshotWhen = (enabled: boolean) =>
+        withAcpVm(AcpRegistryDriver)
+          .create({
+            instanceId: unread,
+            displayName: undefined,
+            accentColor: undefined,
+            enabled,
+            environment: [],
+            config: openCodeSettings,
+          })
+          .pipe(
+            Effect.flatMap(({ snapshot }) => snapshot.getSnapshot),
+            Effect.scoped,
+          );
+      const on = yield* snapshotWhen(true);
+      const off = yield* snapshotWhen(false);
+      assert.deepEqual(on.auth, { status: "unknown", canLogout: true });
+      assert.deepEqual(off.auth, on.auth);
+      // Or a refresh would pass it by.
+      assert.isTrue(on.installed);
+      assert.isFalse(on.supportsVmIsolation);
+    }).pipe(onHost),
+  );
+
   it.effect("knows each Node module that upstream's ACP code reaches the host with", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

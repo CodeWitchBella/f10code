@@ -2568,28 +2568,27 @@ export const layerServerConfigWsRpc = (options: {
               providerInstanceMutation === undefined
                 ? serverSettings.updateSettings(nextPatch)
                 : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
-            // Part of the removal, which goes on without the client that asked for it.
-            const endAgents =
-              providerInstanceMutation === undefined
-                ? Effect.void
-                : providerInstances
-                    .getInstance(providerInstanceMutation.instanceId)
-                    .pipe(Effect.flatMap((removed) => removed?.vmEndAgents ?? Effect.void));
-            const endAndSave = Effect.andThen(endAgents, save);
             // Only here: an instance can also be missing because its saved settings are invalid.
             const settings = yield* providerInstanceMutation?.operation !== "remove"
               ? save
-              : vmRuntime.deleteLoginVm(providerInstanceMutation.instanceId, endAndSave).pipe(
-                  Effect.catchTags({
-                    VmLoginDeleteError: (cause) =>
-                      new ServerSettingsError({
-                        settingsPath: config.settingsPath,
-                        operation: cause.saved ? "delete-provider-sign-in" : "write-file",
-                        providerInstanceId: cause.instanceId,
-                        cause,
-                      }),
-                  }),
-                );
+              : vmRuntime
+                  .deleteLoginVm(
+                    providerInstanceMutation.instanceId,
+                    providerInstances
+                      .getInstance(providerInstanceMutation.instanceId)
+                      .pipe(Effect.flatMap((removed) => removed?.vmRemoveWith?.(save) ?? save)),
+                  )
+                  .pipe(
+                    Effect.catchTags({
+                      VmLoginDeleteError: (cause) =>
+                        new ServerSettingsError({
+                          settingsPath: config.settingsPath,
+                          operation: cause.saved ? "delete-provider-sign-in" : "write-file",
+                          providerInstanceId: cause.instanceId,
+                          cause,
+                        }),
+                    }),
+                  );
             const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
             return sparseResult === true &&
               settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST
@@ -4393,7 +4392,10 @@ const layerWsRpc = (
                         (cause) =>
                           new AcpRegistryOperationError({
                             reason: "logout_failed",
-                            message: "Could not sign out of the ACP agent.",
+                            message:
+                              manager === undefined
+                                ? cause.detail
+                                : "Could not sign out of the ACP agent.",
                             cause,
                           }),
                       ),

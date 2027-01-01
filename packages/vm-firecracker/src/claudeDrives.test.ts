@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Digest from "effect/crypto/Digest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -162,6 +163,24 @@ describe("claudeDrives", () => {
           assert.deepStrictEqual(yield* drives.versions, ["2.1.337"]);
           assert.deepStrictEqual(yield* fs.readDirectory(directory), ["2.1.337.verified.sqfs"]);
         }).pipe(Effect.scoped),
+    );
+
+    it.effect.runIf(hasSquashfsTools)("says whether a drive is made while it is downloaded", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "claude-drives-test-" });
+        const drives = yield* makeClaudeDrives({ directory, searchPath: HOST_PATH });
+        const asked = yield* Deferred.make<void>();
+        yield* drives.ensure({ version: "2.1.337", sha256: BINARY_SHA256 }).pipe(
+          Effect.provideService(
+            HttpClient.HttpClient,
+            HttpClient.make(() => Effect.andThen(Deferred.succeed(asked, undefined), Effect.never)),
+          ),
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(asked);
+        assert.isFalse(yield* drives.isMade("2.1.337"));
+      }).pipe(Effect.scoped),
     );
 
     it.effect("leaves no drive when the download doesn't match the release", () =>

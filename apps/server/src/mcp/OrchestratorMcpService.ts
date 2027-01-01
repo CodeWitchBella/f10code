@@ -3996,6 +3996,7 @@ const make = Effect.gen(function* () {
             instances.filter(
               (instance) =>
                 instance.refreshModels !== undefined &&
+                instance.refreshModelsForUserOnly !== true &&
                 refreshedProviders.some(
                   (provider) =>
                     provider.instanceId === instance.instanceId &&

@@ -31,6 +31,7 @@ import { OPENCODE_ENV } from "./AcpVmOpenCode.ts";
 import {
   OPENCODE_SIGN_INS,
   OPENCODE_SIGNED_IN,
+  openCodeAccountOf,
   openCodeSignInCommand,
 } from "./AcpVmOpenCodeSignIn.ts";
 import { AcpVmOpenCodeDrive } from "./AcpVmRegistry.ts";
@@ -50,12 +51,14 @@ const State = Schema.Struct({
   models: Schema.Array(ServerProviderModel),
   /** Whether the models were asked for with those that need no account. */
   freeModels: Schema.Boolean,
+  /** False when a sign-in can have been saved that `signedIn` doesn't have. */
+  checked: Schema.Boolean,
 });
 type State = typeof State.Type;
 const SavedState = Schema.fromJsonString(State);
 const decodeState = Schema.decodeEffect(SavedState);
 const encodeState = Schema.encodeEffect(SavedState);
-const SIGNED_OUT: State = { signedIn: [], models: [], freeModels: false };
+const SIGNED_OUT: State = { signedIn: [], models: [], freeModels: false, checked: true };
 
 const decodeSignedIn = Schema.decodeEffect(
   Schema.fromJsonString(
@@ -63,7 +66,9 @@ const decodeSignedIn = Schema.decodeEffect(
       Schema.Struct({
         id: Schema.String,
         name: Schema.String,
-        connections: Schema.Array(Schema.Struct({ type: Schema.String })),
+        connections: Schema.Array(
+          Schema.Struct({ type: Schema.String, method: Schema.optionalKey(Schema.String) }),
+        ),
       }),
     ),
   ),
@@ -104,30 +109,47 @@ export const makeAcpVmSignIn = Effect.fn("AcpVmSignIn.make")(function* (options:
   const looking = yield* Semaphore.make(1);
   const file = path.join(baseDir, "vm", "sign-ins", `${encodeURIComponent(instanceId)}.json`);
 
-  // It says nothing once the disk with the sign-in is gone, as after the instance was removed.
-  const saved = yield* fs.readFileString(file).pipe(Effect.flatMap(decodeState), Effect.option);
-  const state = yield* SubscriptionRef.make(
-    Option.isSome(saved) && (yield* runtime.hasLoginVm(instanceId)) ? saved.value : SIGNED_OUT,
-  );
-  const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-  const save = Effect.fnUntraced(function* (next: State) {
-    yield* SubscriptionRef.set(state, next);
-    yield* fs.makeDirectory(path.dirname(file), { recursive: true, mode: 0o700 }).pipe(
-      Effect.andThen(encodeState(next)),
-      Effect.flatMap((contents) => writeFileStringAtomically({ filePath: file, contents })),
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Could not save what a provider is signed in to", {
-          instanceId,
-          errorTag: causeErrorTag(cause),
-        }),
-      ),
-      Effect.provideContext(context),
-    );
-    yield* options.onChanged;
-  });
-
   const failure = (operation: string, detail: string) =>
     new ProviderSetupError({ instanceId, operation, detail });
+
+  const saved = yield* fs.readFileString(file).pipe(Effect.flatMap(decodeState), Effect.option);
+  const hasVm = yield* runtime.hasLoginVm(instanceId);
+  const state = yield* SubscriptionRef.make<State>(
+    hasVm
+      ? Option.getOrElse(saved, () => ({ ...SIGNED_OUT, checked: false }))
+      : // What was on a disk that is gone must not count for the next one.
+        { ...SIGNED_OUT, freeModels: Option.isSome(saved) && saved.value.freeModels },
+  );
+  const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+  const writing = yield* Semaphore.make(1);
+  /** From before a sign-in's terminal opens until its VM was read after it. */
+  let unread = false;
+  /** While it is signed out or removed, and for good once it is removed or replaced. */
+  let closed = false;
+  let removed = false;
+  const write = Effect.suspend(() => {
+    const { checked, ...known } = SubscriptionRef.getUnsafe(state);
+    return encodeState({ ...known, checked: checked && !unread });
+  }).pipe(
+    Effect.tap(() => fs.makeDirectory(path.dirname(file), { recursive: true, mode: 0o700 })),
+    Effect.flatMap((contents) => writeFileStringAtomically({ filePath: file, contents })),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not save what a provider is signed in to", {
+        instanceId,
+        errorTag: causeErrorTag(cause),
+      }),
+    ),
+    Effect.provideContext(context),
+    Effect.when(Effect.sync(() => !removed)),
+  );
+  const save = (next: State) =>
+    SubscriptionRef.set(state, next).pipe(
+      Effect.andThen(write),
+      (effect) => writing.withPermit(effect),
+      Effect.andThen(options.onChanged),
+    );
+  if (Option.isSome(saved) && !hasVm) yield* writing.withPermit(write);
+
   const openVm = (operation: string) =>
     drive.ensure.pipe(
       Effect.andThen(runtime.loginVm(instanceId)),
@@ -142,37 +164,86 @@ export const makeAcpVmSignIn = Effect.fn("AcpVmSignIn.make")(function* (options:
       .pipe(Effect.mapError(() => unreadable));
     if (exitCode !== 0) return yield* unreadable;
     const found = yield* decodeSignedIn(stdout).pipe(Effect.mapError(() => unreadable));
-    return found.flatMap(({ id, name, connections }) =>
-      connections.some(({ type }) => type === "credential") ? [{ id, name }] : [],
-    );
+    return found.flatMap(({ id, name, connections }) => {
+      // The first is the one that OpenCode uses.
+      const used = connections.find(({ type }) => type === "credential");
+      return used === undefined ? [] : [openCodeAccountOf(id, used.method) ?? { id, name }];
+    });
   });
 
-  const look = Effect.fn("AcpVmSignIn.look")(
-    function* (handle: VmHandle) {
-      const signedIn = yield* readSignedIn(handle);
-      const before = yield* SubscriptionRef.get(state);
-      const { freeModels } = options;
-      if (signedIn.length === 0 && !freeModels) return yield* save({ ...SIGNED_OUT, signedIn });
-      // Saved first, so that a failure to list models doesn't hide the sign-in.
-      yield* save({ signedIn, models: before.models, freeModels });
-      const models = yield* options.models.pipe(
-        Effect.mapError((cause) =>
-          failure("refresh-models", `OpenCode could not list its models. ${cause.message}`),
-        ),
-      );
-      yield* save({ signedIn, models, freeModels });
-    },
-    Effect.timeoutOrElse({
-      duration: LOOK_TIMEOUT,
-      orElse: () =>
-        Effect.fail(failure("refresh-models", "OpenCode did not list its models in time.")),
-    }),
-    (effect) => looking.withPermit(effect),
-  );
+  /** How often a terminal opened or closed, so odd while one is open. */
+  let terminals = 0;
+  const readAndSave = Effect.fn("AcpVmSignIn.readAndSave")(function* (handle: VmHandle) {
+    const then = terminals;
+    const signedIn = yield* readSignedIn(handle);
+    if (then % 2 === 0 && terminals === then) unread = false;
+    const { freeModels } = options;
+    const { models: before } = yield* SubscriptionRef.get(state);
+    const listed = signedIn.length > 0 || freeModels;
+    // Saved first, so that a failure to list models doesn't hide the sign-in.
+    yield* save({ signedIn, models: listed ? before : [], freeModels, checked: true });
+    if (!listed) return;
+    const models = yield* options.models.pipe(
+      Effect.mapError((cause) =>
+        failure("refresh-models", `OpenCode could not list its models. ${cause.message}`),
+      ),
+    );
+    yield* save({ signedIn, models, freeModels, checked: true });
+  });
+  const makeEnd = () => Deferred.makeUnsafe<never, ProviderSetupError>();
+  let looksEnd = makeEnd();
+  /**
+   * Asks the login VM, which it starts. It belongs to the sign-ins there are as this is called: one that
+   * still waits when they are deleted would make the VM anew, or save what is gone.
+   */
+  const look = (operation: string) => {
+    const end = looksEnd;
+    return Effect.suspend(() =>
+      closed
+        ? failure(operation, "This provider is being signed out or removed.")
+        : openVm(operation).pipe(
+            Effect.flatMap((handle) =>
+              readAndSave(handle).pipe(
+                Effect.timeoutOrElse({
+                  duration: LOOK_TIMEOUT,
+                  orElse: () => failure(operation, "OpenCode did not list its models in time."),
+                }),
+              ),
+            ),
+            // A sign-in that can't be read must still be one to sign out of.
+            Effect.tapError(() =>
+              unread
+                ? SubscriptionRef.get(state).pipe(
+                    Effect.flatMap((known) => save({ ...known, checked: false })),
+                  )
+                : Effect.void,
+            ),
+          ),
+    ).pipe(
+      (effect) => looking.withPermit(effect),
+      (effect) => Effect.raceFirst(effect, Deferred.await(end)),
+    );
+  };
+  const withoutLooks = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => {
+      closed = true;
+      const end = looksEnd;
+      looksEnd = makeEnd();
+      return Deferred.fail(
+        end,
+        failure("refresh-models", "This provider was signed out or removed in the meantime."),
+      ).pipe(Effect.andThen(effect));
+    }).pipe(Effect.ensuring(Effect.sync(() => void (closed = removed))));
+  yield* Effect.addFinalizer(() => {
+    removed = true;
+    return withoutLooks(Effect.void);
+  });
+
+  // By a user, so also when nothing is known: a server that ended during a sign-in never read it.
   const refreshModels = Effect.gen(function* () {
-    const { signedIn } = yield* SubscriptionRef.get(state);
-    if (!options.enabled || (signedIn.length === 0 && !options.freeModels)) return;
-    yield* look(yield* openVm("refresh-models"));
+    if (!options.enabled) return;
+    if (!options.freeModels && !(yield* runtime.hasLoginVm(instanceId))) return;
+    yield* look("refresh-models");
   });
 
   /** Runs one fixed command in the login VM, with the user at its terminal. */
@@ -233,45 +304,77 @@ export const makeAcpVmSignIn = Effect.fn("AcpVmSignIn.make")(function* (options:
     const method = OPENCODE_SIGN_INS.find(({ id }) => id === methodId);
     if (method === undefined) return yield* failure("start", "OpenCode has no such sign-in here.");
     const handle = yield* openVm("start");
-    const exitCode = yield* runTerminal(handle, openCodeSignInCommand(method), flowContext).pipe(
-      // It can have saved the sign-in just before, which the user has to be told of to remove it.
-      Effect.onInterrupt(() =>
-        openVm("verify").pipe(Effect.flatMap(look), Effect.ignore, Effect.forkIn(scope)),
-      ),
+    yield* Effect.gen(function* () {
+      unread = true;
+      terminals += 1;
+      const exitCode = yield* writing
+        .withPermit(write)
+        .pipe(
+          Effect.andThen(runTerminal(handle, openCodeSignInCommand(method), flowContext)),
+          Effect.ensuring(Effect.sync(() => void (terminals += 1))),
+        );
+      yield* flowContext.verifying;
+      yield* handle
+        .exec({ command: ["sync"], cwd: "/tmp" })
+        .pipe(Effect.timeout("10 seconds"), Effect.ignore);
+      const looked = yield* Effect.exit(look("verify"));
+      if (Exit.isFailure(looked)) {
+        yield* Effect.logWarning("Could not ask a provider for its models after a sign-in", {
+          instanceId,
+          errorTag: causeErrorTag(looked.cause),
+        });
+      }
+      const isKey = method.method === "key";
+      const notSaved = `OpenCode did not save the ${method.name}. Try again.`;
+      if (exitCode !== 0) {
+        return yield* failure(
+          "start",
+          isKey ? notSaved : `OpenCode did not finish signing in to ${method.name}. Try again.`,
+        );
+      }
+      const { signedIn } = yield* SubscriptionRef.get(state);
+      if (unread || !signedIn.some(({ id }) => id === method.id)) {
+        yield* looked;
+        return yield* failure(
+          "verify",
+          isKey ? notSaved : `OpenCode is not signed in to ${method.name}. Try again.`,
+        );
+      }
+    }).pipe(
+      // It can be saved by then, which the user has to be told of to remove it.
+      Effect.onInterrupt(() => look("verify").pipe(Effect.ignore, Effect.forkIn(scope))),
     );
-    yield* flowContext.verifying;
-    yield* handle
-      .exec({ command: ["sync"], cwd: "/tmp" })
-      .pipe(Effect.timeout("10 seconds"), Effect.ignore);
-    const looked = yield* Effect.exit(look(handle));
-    if (Exit.isFailure(looked)) {
-      yield* Effect.logWarning("Could not ask a provider for its models after a sign-in", {
-        instanceId,
-        errorTag: causeErrorTag(looked.cause),
-      });
-    }
-    if (exitCode !== 0) {
-      return yield* failure(
-        "start",
-        `OpenCode did not finish signing in to ${method.name}. Try again.`,
-      );
-    }
-    const { signedIn } = yield* SubscriptionRef.get(state);
-    if (!signedIn.some(({ id }) => id === method.integration)) {
-      yield* looked;
-      return yield* failure("verify", `OpenCode is not signed in to ${method.name}. Try again.`);
-    }
   });
 
   const logout = runtime.deleteLoginVm(instanceId, Effect.void).pipe(
     Effect.mapError(() =>
       failure("logout", "The VM with the sign-in could not be deleted. Try again."),
     ),
-    Effect.andThen(save({ ...SIGNED_OUT, freeModels: options.freeModels })),
+    Effect.andThen(
+      Effect.suspend(() => {
+        unread = false;
+        return save({ ...SIGNED_OUT, freeModels: options.freeModels });
+      }),
+    ),
+    withoutLooks,
+    Effect.tap(() =>
+      options.enabled && options.freeModels
+        ? look("refresh-models").pipe(Effect.ignore({ log: true }), Effect.forkIn(scope))
+        : Effect.void,
+    ),
     Effect.as(
       "Signed out of everything on this provider. That deletes the sign-in from this computer, but doesn't end it at GitHub, OpenAI or whoever gave it to you: remove it in your account there.",
     ),
   );
+  /** Removes the instance from the settings with `remove`, and what is kept here with it. */
+  const removeWith = <A, E, R>(remove: Effect.Effect<A, E, R>) =>
+    remove.pipe(
+      Effect.tap(() => {
+        removed = true;
+        return writing.withPermit(Effect.ignore(fs.remove(file, { force: true }), { log: true }));
+      }),
+      withoutLooks,
+    );
 
   const flow = yield* ProviderAuthFlow.make({
     instanceId,
@@ -330,20 +433,22 @@ export const makeAcpVmSignIn = Effect.fn("AcpVmSignIn.make")(function* (options:
   };
 
   // Only when the setting was changed since the last look, so never just because the server starts.
-  const { freeModels: lookedWithFree } = yield* SubscriptionRef.get(state);
-  if (options.enabled && options.freeModels !== lookedWithFree) {
-    yield* SubscriptionRef.get(state).pipe(
-      Effect.flatMap(({ signedIn, models }) =>
-        save({
-          signedIn,
-          models: signedIn.length > 0 ? models : [],
-          freeModels: options.freeModels,
-        }),
-      ),
-      Effect.andThen(refreshModels),
-      Effect.ignore({ log: true }),
-      Effect.forkIn(scope),
-    );
+  const {
+    signedIn,
+    models,
+    freeModels: askedWithFree,
+    checked,
+  } = yield* SubscriptionRef.get(state);
+  if (options.enabled && options.freeModels !== askedWithFree) {
+    yield* save({
+      signedIn,
+      models: signedIn.length > 0 ? models : [],
+      freeModels: options.freeModels,
+      checked,
+    });
+    if (signedIn.length > 0 || options.freeModels) {
+      yield* look("refresh-models").pipe(Effect.ignore({ log: true }), Effect.forkIn(scope));
+    }
   }
 
   return {
@@ -351,6 +456,7 @@ export const makeAcpVmSignIn = Effect.fn("AcpVmSignIn.make")(function* (options:
     state: SubscriptionRef.get(state),
     changes: SubscriptionRef.changes(state).pipe(Stream.drop(1)),
     isDownloaded: drive.isMade,
+    removeWith,
     refreshModels: () =>
       refreshModels.pipe(
         Effect.mapError(
