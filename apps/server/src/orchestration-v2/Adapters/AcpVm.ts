@@ -235,13 +235,18 @@ interface AgentHome {
 // Agents tell their model the folder they run in, so it is the project's path, though the project is in
 // another VM. Threads share it, so nothing in it may matter: whatever was left there goes.
 const IN_EMPTY_FOLDER =
-  'mkdir -p "$1" && cd "$1" && find . -ignore_readdir_race -mindepth 1 -delete && shift && exec "$@"';
+  'mkdir -p "$1" && cd "$1" && find . -ignore_readdir_race -mindepth 1 -delete && shift';
 
-/**
- * What a thread's agent may take of a login VM's memory. OpenCode took 250 MiB in a new thread, and
- * with none left, every thread's agent crawls. The rest is for the system and for longer threads.
- */
-const MEMORY_PER_THREAD_MIB = 350;
+// A renewed sign-in can be the only one that still works, and an agent's database says it is saved
+// before it is on the disk. So a VM that is cut off loses a second, not half a minute.
+const SAVE_EACH_SECOND = "(while kill -0 $$; do sync; sleep 1; done >/dev/null 2>&1 </dev/null &)";
+
+const START_AT_LOGIN = `${IN_EMPTY_FOLDER} && ${SAVE_EACH_SECOND} && exec "$@"`;
+
+// With no memory left in a login VM, every thread's agent crawls or is killed. OpenCode takes 250 MiB
+// in a new thread. The reserve is for the system and for one run that is no thread's (`makeOwnRuns`).
+const MEMORY_PER_THREAD_MIB = 300;
+const MEMORY_RESERVE_MIB = 600;
 
 const MEMORY_TOTAL = /^MemTotal:\s+(\d+) kB$/mu;
 
@@ -258,7 +263,7 @@ const mostThreadsIn = Effect.fnUntraced(function* (handle: VmHandle) {
     onSome: ({ stdout }) => decodeGuestText(stdout),
   });
   const mib = Number(MEMORY_TOTAL.exec(said)?.[1] ?? 0) / 1024;
-  return Math.max(1, Math.floor(mib / MEMORY_PER_THREAD_MIB));
+  return Math.max(1, Math.floor((mib - MEMORY_RESERVE_MIB) / MEMORY_PER_THREAD_MIB));
 });
 
 /** A recipe's agent in its login VM, which takes `folder` for the project's. */
@@ -270,7 +275,7 @@ const loginHome = (
 ) => ({
   home: {
     handle,
-    command: ["/bin/sh", "-c", IN_EMPTY_FOLDER, "sh", folder, ...(recipe.command ?? command)],
+    command: ["/bin/sh", "-c", START_AT_LOGIN, "sh", folder, ...(recipe.command ?? command)],
     env: { ...VM_GUEST_PROXY_ENV, ...recipe.env },
     startsIn: VM_GUEST_HOME,
     cwd: folder,

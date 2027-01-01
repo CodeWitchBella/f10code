@@ -438,7 +438,7 @@ const makeTools = Effect.fnUntraced(function* (place: VmThreadPlace) {
     const started = yield* run(BACKGROUND_START_SCRIPT, [cwd, dir, command]);
     if (started.exitCode !== 0) return yield* fileProblem(cwd, started);
     return text(
-      `Started in the background with id ${id}. All its output is in ~/${dir}/output. It pauses while the VM sleeps, which is soon after your turn ends.`,
+      `Started in the background with id ${id}. All its output is in ~/${dir}/output. It pauses while the VM sleeps, which is soon after your turn ends. Nothing tells you when it ends.`,
     );
   });
 
