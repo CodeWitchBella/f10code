@@ -186,3 +186,12 @@ The code behind each entry is still there; **Where** names the condition that hi
 - **Where:** `VM_ACP_AGENTS` and `isVmAcpAgent` in `packages/contracts/src/vm.ts`, the forms that ask it in
   `packages/client-runtime/src/vmProviders.ts` and `newProvider.ts`, and `AcpVmOpenCodeSignIn.ts` in
   `apps/server/src/orchestration-v2/Adapters`.
+
+## Triage
+
+- **What:** **Triage an issue** in the command palette of every client, and `t3 triage`: an agent that reads the local logs and drafts an
+  issue.
+- **Why:** reports would go to T3 Code, and an agent in a VM can't look at the server. Dropped for good, not waiting for a fix.
+- **To bring it back:** F10 Code's own repository for the issues, and a VM's agent with a copy of the logs that the user has seen.
+- **Where:** the capability in `apps/server/src/environment/ServerEnvironment.ts` and `apps/server/src/triage/TriageService.ts`. The command and its
+  docs page are deleted.
