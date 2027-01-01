@@ -469,6 +469,7 @@ function makeMutableServerSettingsService(
           yield* PubSub.publish(changes, next);
           return next;
         }),
+      hasProviderInstance: () => Effect.succeed(true),
       getTrustedSettings: Ref.get(settingsRef).pipe(Effect.asSome),
       updateProviderInstanceSecretVariable: () => Effect.die("Unexpected provider variable update"),
       updateProjectMcpServer: () => Effect.die("Unexpected MCP server update"),
