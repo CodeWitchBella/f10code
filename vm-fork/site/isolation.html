@@ -1922,9 +1922,9 @@
               <h3>Does the proxy read my traffic?</h3>
               <p>
                 The proxy runs on your computer, not on our servers. It can't read traffic to hosts
-                you just allow, because that stays encrypted. It does open requests to Anthropic and
-                OpenAI, your repository and the tools, and to hosts you added a login for or set to
-                download only, because it has to check them or put the login in.
+                you just allow, because that stays encrypted. It does open Claude's and Codex's
+                requests, those to your repository and the tools, and to hosts you added a login for
+                or set to download only, because it has to check them or put the login in.
               </p>
             </div>
             <div>
@@ -2458,8 +2458,9 @@
             <p>
               That one does use VMs, and keeps your GitHub login outside them. It showed us this
               could be done, and inspired what we built. But we want to choose the computer our
-              agents run on, and to have the same walls around every agent. Claude, Codex and
-              OpenCode work in F10 Code today.
+              agents run on, and to have the same walls around every agent.
+              <!-- Remove when Stable has them: after f10-promote puts out 0.1.18-f10.142 or later -->
+              Claude works in F10 Code today, and Codex and OpenCode on Nightly.
             </p>
             <p>
               We checked this comparison in December 2026, against Anthropic's docs and version

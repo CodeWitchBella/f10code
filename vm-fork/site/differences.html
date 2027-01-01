@@ -1097,9 +1097,13 @@
                 <li class="wait"><time>14:00</time><span>you're back: switch to it?</span></li>
               </ol>
               <p>
-                On a computer that's always on, the background service checks every hour, and
+                On a computer that's always on, the background service
                 <a
                   href="https://github.com/pingdotgg/t3code/blob/v0.1.18/apps/server/src/cloud/selfUpdate.ts#L314-L360"
+                  >checks every hour</a
+                >, and
+                <a
+                  href="https://github.com/pingdotgg/t3code/blob/v0.1.18/apps/server/src/cloud/selfUpdate.ts#L237-L256"
                   >runs what it downloaded</a
                 >
                 to see if it would work with your database. That's a short test, but it's new code
@@ -1170,7 +1174,8 @@
             <a
               href="https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/internals/06_t3-connect.md"
               >encrypted hop by hop</a
-            >. T3 Code can also connect without it, for example over Tailscale.
+            >. On the same network or over Tailscale, T3 Code's desktop and mobile apps connect
+            directly.
           </p>
           <h3>F10 Code</h3>
           <div class="link">
@@ -1277,6 +1282,11 @@
                 >. We run Claude, Codex and OpenCode, and add others one at a time.
                 <!-- Remove when Stable has them: after f10-promote puts out 0.1.18-f10.142 or later -->
                 Codex and OpenCode are on Nightly now, and reach Stable about a week later.
+              </li>
+              <li>
+                <strong>Working in your own folder.</strong> Agents here only work on a clone, so a
+                project needs Git, and the agent pushes its work as a branch. A thread can't be
+                forked, and it keeps the agent it started with.
               </li>
               <li>
                 <strong>macOS or Windows apps.</strong> Agents need a Linux machine, but you can use

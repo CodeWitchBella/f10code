@@ -29,7 +29,7 @@ deleted and has to come back from upstream.
 - **What:** the **Changes** row in the thread details of a thread that hasn't started, and the project folder's
   diff: the Diff tab and its shortcut. Web and desktop only.
 - **Why:** a VM gets the folder's changes only when the user includes them, and that choice, under the
-  composer, names them (`VmBranchNotice.tsx`). The row and the diff would suggest that they always go along.
+  composer, names them (`apps/web/src/components/VmBranchNotice.tsx`). The row and the diff would suggest that they always go along.
 - **To bring it back:** present them as the project's and not the thread's. The Diff panel shows only
   turns for a draft, so give it the folder again too. Then un-skip
   the scenario whose skip reason names the folder's changes.
@@ -51,7 +51,7 @@ deleted and has to come back from upstream.
 ## The browser in a new thread, and F10 Code as the default browser
 
 - **What:** a thread without a first message has no browser panel. T3 Code's macOS app can also be the default browser,
-  which opens each link in a new thread with a browser. F10 Code can't be chosen as one, and
+  which opens links in the open thread's browser, or in a new thread with one. F10 Code can't be chosen as one, and
   `docs/user/default-browser.md` is deleted.
 - **Why:** the thread becomes a VM thread, and a tab opened before would keep the host's browser and `localhost`.
   F10 Code has no macOS app, and its Flatpak registers only its own links.
@@ -74,6 +74,16 @@ deleted and has to come back from upstream.
 - **Where:** `session.vm` in the clients, and `VmBrowsers.ts`, `ServerBrowser.ts` and `Manager.ts` in
   `apps/server/src/preview`, which refuse them whatever a client asks. `apps/mobile-nitro/src/state/preview.ts` drops
   the tabs.
+
+## Importing browser sessions
+
+- **What:** copying signed-in cookies from Chrome, Firefox and other browsers into the built-in browser's profiles.
+  `docs/user/browser-import.md` is deleted.
+- **Why:** the Flatpak's sandbox can't read other apps' profiles or their keys, and tabs in VM threads have no profiles.
+- **To bring it back:** profiles for VM tabs first, then a way past the sandbox that the user grants. Restore the page from
+  upstream.
+- **Where:** `sandboxed` in `apps/desktop/src/preview/BrowserImport/BrowserImport.ts`, and `offersBrowserImport` in
+  `apps/web/src/components/settings/browserImportWizard.logic.ts`.
 
 ## Visuals and players for guests
 
@@ -171,7 +181,7 @@ deleted and has to come back from upstream.
 ## Tools for the host's text generation
 
 - **What:** Codex writes commit messages, pull request texts and transcript cleanup without tools or web search, whatever
-  the instance's launch arguments turn on.
+  the instance's launch arguments turn on. Some models still see `apply_patch`, which can't write.
 - **Why:** the prompt holds text that a VM's agent wrote, and the host's Codex can read every file of the user.
 - **To bring it back:** run it in a VM.
 - **Where:** `CODEX_NO_TOOLS_ARGS` in `apps/server/src/textGeneration/CodexTextGeneration.ts`.
