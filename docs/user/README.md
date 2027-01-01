@@ -89,19 +89,19 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 
 ### Providers
 
-Only Claude and Codex run in F10 Code today. The other pages come from T3 Code.
+Only Claude, Codex and OpenCode run in F10 Code today. The other pages come from T3 Code.
 
 - [Codex](./providers-codex.md) — ChatGPT sign-in, multiple CLI accounts, image generation, async questions, Daybreak.
 - [Claude](./providers-claude.md) — Multi-account `CLAUDE_CONFIG_DIR`, idle compaction, skills, MCP OAuth, OpenRouter.
 - [Grok Build](./providers-grok.md) — SDK sign-in, existing threads, MCP/plugins, and permissions.
 - [Antigravity](./providers-antigravity.md) — Managed runtime, Google/Vertex sign-in methods, skills, and quotas.
-- [OpenCode](./providers-opencode.md) — OpenCode 1.x/2.x, local vs. external servers, compaction, and approvals.
+- [OpenCode](./providers-opencode.md) — GitHub Copilot, ChatGPT and API keys, free models, and where sign-ins are kept.
 - [Kiro](./providers-kiro.md) — Kiro CLI V3, custom agents, and permissions.
 - [Pi](./providers-pi.md) — Pi setup, extensions, thinking/speed tiers, and folder trust.
 - [Muse Code](./providers-muse.md) — Muse CLI, `META_API_KEY`, and limitations.
 - [fx](./providers-fx.md) — fx backends, effort, skills, and permissions.
 - [GitHub Copilot](./providers-copilot.md) — Copilot CLI sign-in, context window, permissions, and moving from ACP.
-- [ACP providers](./providers-acp.md) — ACP Registry agents and local ACP commands.
+- [ACP providers](./providers-acp.md) — Other agents of the ACP Registry and local ACP commands, which don't run in F10 Code yet.
 
 ### Remote, mobile & integrations
 

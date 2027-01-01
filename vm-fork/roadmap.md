@@ -9,7 +9,8 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
    programs on the user's own computer (a project's MCP servers run locally, and the remote side can mark a
    folder as trusted). Nobody has tried that. **Open VM in Zed** is already on in other builds, so the
    result decides whether it stays on there too.
-2. **ACP providers in VM threads.** Each agent has its own login for the proxy to add.
+2. **More agents in VM threads.** OpenCode is the first of the ACP Registry. Left are other agents, each with a recipe for its
+   login VM and a proof of it, and model providers of the user's own in OpenCode, with the host they are at.
 3. **Agents can control a VM thread's preview.** Previews are for the user only; this lets the thread's
    agent open, read and click in one.
 4. **MCP apps in the Linux releases.** They don't show there today: the desktop app and paired devices

@@ -1,6 +1,6 @@
 # ACP providers
 
-> **Not available in F10 Code yet.** Agents run only in [VMs](./vm-threads.md), and only Claude and Codex run there, so ACP agents can't be added. This page describes how they work in T3 Code.
+> **In F10 Code, only OpenCode runs so far.** Agents run only in [VMs](./vm-threads.md), and each agent of the ACP Registry needs its own preparation for that. [OpenCode](./providers-opencode.md) has it. Other agents of the registry, and local ACP commands, can't be added yet; one that is already in your settings shows as **Unavailable** and says why. The rest of this page describes how they work in T3 Code.
 
 T3 Code can run any coding agent from the official [ACP Registry](https://agentclientprotocol.com/get-started/registry) or any local ACP-compatible command. Enable built-in providers such as Codex, Claude, Grok Build, OpenCode, Pi, GitHub Copilot, and Antigravity directly in **Settings → Providers**.
 

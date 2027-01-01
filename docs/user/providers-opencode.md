@@ -1,28 +1,60 @@
 # OpenCode
 
-Run OpenCode **1.14.19+** or **OpenCode 2.0.18+** in T3 Code. Install and authenticate OpenCode on the server machine, then enable it in **Settings → Providers** (see [provider setup](./install.md#providers)).
+F10 Code runs [OpenCode](https://opencode.ai) in [VM threads](./vm-threads.md), with your GitHub Copilot or ChatGPT account, an API key, or OpenCode's free models. You don't install anything: F10 Code comes with a fixed version of OpenCode and downloads it once from OpenCode's releases on GitHub, checked against a checksum F10 Code carries. An OpenCode you already have on your computer isn't used, and neither are its sign-ins and settings.
 
-## OpenCode 1.x vs. 2.x
+## Add OpenCode
 
-T3 Code detects your installed version automatically. OpenCode 1.x has **Limited support**.
+1. Open **Settings → Providers → Add provider**, choose **OpenCode** under **More agents**, then **Add provider**. On mobile, choose **Add provider → ACP Registry**, then OpenCode. The first time, this downloads OpenCode.
+2. On OpenCode's page, press **Sign in** and choose an account. OpenCode asks for what it needs in a small terminal: paste an API key, or open the address it shows and enter the code. On a phone, the keys below the terminal stand in for a keyboard's.
+3. Choose one of its models in the model picker. Each model's name starts with the account it comes from, such as **GitHub Copilot / …**.
 
-- OpenCode 2 ships as a separate package (`@opencode/cli`, e.g. `npm install -g @opencode/cli`). T3 Code's update button upgrades your installed package without switching 1.x to 2.x.
-- When you steer an active turn in OpenCode 2, T3 asks OpenCode to move blocking shell commands and eligible Code Mode scripts to the background. OpenCode can then read your message while the work continues. Queuing a message leaves the work in the foreground.
-- Do not run 1.x and 2.x side by side on the same machine—OpenCode 2 converts the shared database on first run. Existing 1.x threads continue on 2.x.
+If you leave the page during a sign-in, come back within 30 seconds to go on with it. After that it is cancelled.
 
-## Local or external server
+## Accounts
 
-- **Managed local server** (default): Leave **Server URL** empty. Uses your configured password, `OPENCODE_SERVER_PASSWORD`, or a generated password.
-- **External server**: Set **Server URL** and password in provider settings (does not forward local `OPENCODE_SERVER_PASSWORD`).
-- **Updating a local service**: When **Server URL** points to a local OpenCode background service (using its exact host/port—`127.0.0.1` for `0.0.0.0`, `[::1]` for `[::]`, not `localhost`), T3 Code upgrades the CLI and restarts the service (interrupting active turns; configure service env vars with `opencode service set env <name> <value>`). Other external servers must be restarted manually.
+| Account        | Sign in with                   |
+| -------------- | ------------------------------ |
+| GitHub Copilot | A code you enter at github.com |
+| ChatGPT        | A code you enter at openai.com |
+| OpenAI         | An API key                     |
+| Anthropic      | An API key                     |
+| Google Gemini  | An API key                     |
+| xAI            | An API key                     |
+| OpenRouter     | An API key                     |
 
-## Compaction, approvals, and catalog refresh
+- **Several accounts**: one OpenCode can be signed in to several of these. ChatGPT and an OpenAI API key are the exception: signing in with one replaces the other. To keep both, or two accounts of the same company, add OpenCode a second time.
+- **What a model costs** is up to the account it comes from. Until you choose a model, OpenCode picks one itself, which can be one you pay for by use.
+- **Not offered**: Claude subscriptions and Google's AI plans, which F10 Code doesn't pass on to another company's agent, and OpenCode accounts and OpenCode Zen keys, which can bring settings that run code next to your sign-ins. GitHub Enterprise and servers of your own aren't offered yet.
+- Whether you may use an account this way is between you and the company you have it with.
 
-- **Compaction**: Send `/compact` manually, or configure `compaction` (`auto`, `buffer`, `keep.tokens`) in `opencode.json` on OpenCode 2.
-- **Background compaction**: Turn on **Settings → Labs → Background compaction** to prepare a summary before the context fills up. Preparing a summary uses tokens even if you never need it.
-  - On OpenCode 1.x, T3 Code prepares the summary in a copy of the session.
-  - On OpenCode 2.3.1+, OpenCode prepares the summary itself. The switch takes effect the next time T3 Code starts the OpenCode server. It leaves running sessions alone and respects `compaction.background: false` and `compaction.auto: false`. If you set **Server URL**, configure background compaction on that server instead.
-    - If T3 Code can't parse `OPENCODE_CONFIG_CONTENT`, for example because it contains an unquoted `{env:CONFIG}` substitution, it passes the value to OpenCode unchanged. Background compaction can stay on even with Labs off. To disable it, set `compaction.background` to `false` in OpenCode's configuration.
-  - On OpenCode 2.1.4 through 2.3.0, only OpenCode's experimental `background_compaction` flag controls this feature. Earlier 2.x versions lack it. Upgrade to 2.3.1 or later to use the Labs switch.
-- **Approvals**: Follows [permission modes](./permission-modes.md); **Auto** behaves like **Supervised**. Reading `.env` / `.env.local` asks for approval in restricted modes (`.env.example` is allowed). **Allow for workspace** applies across all OpenCode sessions sharing that workspace—use **Allow once** on shared servers.
-- **Refreshing provider status**: After upgrading OpenCode outside T3 Code or changing credentials or config, select **Refresh provider status** (web/desktop) or **Refresh providers** (mobile). This lets T3 Code detect the new version and settings. Local helper caches clear after 30 seconds of inactivity. External servers may need a restart. Project-specific models in `opencode.json` load when opening that project's model picker.
+If F10 Code can't tell whether OpenCode is signed in, for example because the computer went off during a sign-in, its page says so. Press **Refresh provider status** to look again, or sign out.
+
+### Free models
+
+Turn on **Free models** on OpenCode's page to use the models OpenCode offers without an account. Whoever hosts them may use what you send, so don't use them for code you wouldn't publish. They often refuse when they are busy.
+
+### Where your sign-in is kept
+
+OpenCode runs in a VM of its own, apart from your threads' VMs, and your sign-ins are on that VM's disk, on the computer that runs F10 Code. The files and commands of a thread are in the thread's own VM, which can't read them. All threads that use the same OpenCode share its VM, so to keep two accounts apart from each other, add OpenCode twice.
+
+### Sign out
+
+**Sign out** deletes all sign-ins and API keys of that OpenCode, not only one of them, and stops its running threads. Their history stays. Removing the provider does the same.
+
+The companies aren't told. To end the access there too, remove it in your account with the company: for GitHub Copilot among the [applications](https://github.com/settings/applications) in your GitHub settings, for an API key where you made it.
+
+## In a thread
+
+- **Access**: OpenCode runs with **Full access**. The VM is what keeps it from your computer, so the stricter levels aren't offered.
+- **Plan mode** tells OpenCode to plan, and takes away its tools for changing files. It can still change files through the shell, [MCP servers you allow](./vm-threads.md#mcp-servers) and [delegated tasks](./subagents.md#delegation-in-a-vm).
+- **Names**: the title and branch name of a thread come from the thread's own model, which costs a request or two of it.
+- **Instructions**: the project's `AGENTS.md` or `CLAUDE.md` applies. The project's `opencode.json`, plugins and skills don't.
+- **Images**: F10 Code doesn't know which models can read images. One that can't answers without having seen yours.
+- **Switching**: from its first message a thread stays with OpenCode. It can change to another OpenCode of yours, and to any of its models.
+- **Commit messages, pull request texts and voice transcripts** need Claude or Codex.
+
+What applies to every VM thread is in [VM threads](./vm-threads.md).
+
+## The OpenCode of T3 Code
+
+T3 Code can also run an OpenCode you installed yourself, or connect to an OpenCode server. F10 Code can't: it runs agents only in VMs. A provider for it from T3 Code's settings shows as **Unavailable**. Add OpenCode as described above instead.

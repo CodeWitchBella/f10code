@@ -22,9 +22,9 @@ Then set up [VM threads](#vm-threads) and [Claude](#claude) or [Codex](#codex): 
 
 F10 Code's server, its window and its preview browser all run in the sandbox. They can't see your files, except folders you [grant](#projects) and the list of [SSH servers you trust](#ssh), can't start programs on your computer, and keep the app's secrets through your desktop's Secret portal instead of reading your whole keyring. On an X11 session the app doesn't open and says why: there it could type into any other window.
 
-- **Agents run only in VM threads, and only Claude and Codex.** Each works on a new or an existing branch of the project's Git remote, never in your project folder. Folders without Git can't start threads, and threads without a project aren't offered. A **No project** made by an earlier version keeps its threads but can't start new ones. Remove it like any other project once you don't need them.
+- **Agents run only in VM threads, and only Claude, Codex and OpenCode.** Each works on a new or an existing branch of the project's Git remote, never in your project folder. Folders without Git can't start threads, and threads without a project aren't offered. A **No project** made by an earlier version keeps its threads but can't start new ones. Remove it like any other project once you don't need them.
 - **Terminals open only in VM threads.**
-- **Your data is the app's own**, in `~/.var/app/app.f10code.F10Code`, never `~/.f10`: threads, settings, secrets, cloned projects, VMs, and the Claude and Codex logins.
+- **Your data is the app's own**, in `~/.var/app/app.f10code.F10Code`, never `~/.f10`: threads, settings, secrets, cloned projects, VMs, and the Claude, Codex and OpenCode logins.
 
 The app's window and its server run apart from each other too. The server can change only its own folders there, not the window's settings, saved connections or logs, which are in `config/f10code`. So that something that took over the server can't use the window to reach further:
 
@@ -37,7 +37,7 @@ The app's window and its server run apart from each other too. The server can ch
 
 The sandbox contains F10 Code if something takes it over, for example through remote access, the preview browser, or a VM. Such a takeover still has what the sandbox holds:
 
-- this install's threads, settings and secrets, its Claude and Codex logins, and its SSH key (and the keys in your SSH agent, while you [grant it](#ssh));
+- this install's threads, settings and secrets, its Claude, Codex and OpenCode logins, and its SSH key (and the keys in your SSH agent, while you [grant it](#ssh));
 - the folders you granted, and starting more VMs, which stay jailed as any VM thread is;
 - the network, including services that listen only on `localhost` on your computer.
 
@@ -116,7 +116,7 @@ Install Codex and sign in from **Settings → Providers → Codex** or the Welco
 
 ## Not in the Flatpak
 
-- Threads and terminals that run directly on your computer, and agents other than Claude and Codex.
+- Threads and terminals that run directly on your computer, and agents other than Claude, Codex and OpenCode.
 - Pairing over a LAN or Tailscale address. To reach the app from another device, turn on [encrypted remote access](./remote-access-encrypted.md#turn-it-on).
 - A [managed policy](./managed-policy.md) set on your computer: the sandbox can't read it.
 - GitHub sign-in through `gh`; save a token in **Settings → Source control & issues** instead.
