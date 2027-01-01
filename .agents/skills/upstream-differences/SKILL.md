@@ -7,7 +7,7 @@ description: Find where F10 Code behaves differently from upstream T3 Code and r
 
 Explorers find differences in behaviour, fresh reviewers judge each one, and the user gets those that aren't **inherent**. A difference is inherent when upstream's behaviour can't exist here without weakening end-to-end encrypted remote access or Firecracker VM isolation. "Possible, but not built yet" isn't inherent.
 
-The run only reads and reports. Fixes, and new entries in `vm-fork/hidden.md`, wait for the user to choose them from the report.
+The run only reads and reports. Fixes, and new entries in `vm-fork/hidden.md`, wait for the user's decisions in step 5.
 
 **Defaults the user can change** (say in the report which ones you used):
 
@@ -81,4 +81,14 @@ Start it with both commits, the defaults in force and the counts from `tally.mjs
 
 Done when `tally.mjs` still reports no problem, now that it also checks the report for every ID, and the run folder is saved the way the user keeps such records.
 
-Reply with sections 1 and 6, the top of section 2 and a link to the report. Ask which ones to fix, and which are deliberate and belong in `vm-fork/hidden.md`.
+Reply with sections 1 and 6, the top of section 2 and a link to the report. Then offer to go through the findings as questions.
+
+## 5. Ask how to resolve them
+
+When the user wants the questions, ask about every entry of sections 1 to 3, a few at a time, in the report's order. Settle first, without a question, what the user decided before, and say so.
+
+- **Mark parity.** End the label of every option that gives the user upstream's behaviour with `(parity)`, whether or not it is also the recommended one: `Restore it (Recommended) (parity)`. An option that gets only part of the way, such as hiding a dead control or adding a note, goes unmarked. When no option is parity, say in the question why it isn't offered.
+- **Explain the feature first** when the user may not know it: what it does upstream, for whom, and what F10 Code does instead. Show that before the question opens, since the question may hide it.
+- An answer that asks for more, or doubts the premise, reopens the question: look into it, then ask again with better options.
+
+Done when every entry has the user's decision, recorded beside the report: fix, build later (`vm-fork/roadmap.md`), or deliberate (`vm-fork/hidden.md`).
