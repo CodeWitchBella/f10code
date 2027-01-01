@@ -322,6 +322,12 @@ such an agent runs in a VM of its own, one for each provider instance, and works
 - **The token stays in the guest.** The wire adds it after everything that logs, and removes it from what the agent says.
   The agent's stderr is dropped, since the host would log it.
 - **It never hibernates.** A sign-in renewed after a snapshot would be undone by restoring it, and most can be renewed once.
+  For the same reason the VM writes to its disk every second: a database there calls a sign-in saved long before it is.
+- **Its memory is shared by all threads of the instance,** each with a process of its own, so a thread that no longer fits is
+  refused. Without that all of them crawl or die together.
+- **It outlives threads.** A deleted thread's VM takes its history with it, but the agent's is here, so the agent is asked to
+  delete it. The disk goes when the user removes the instance, and only then: one that is missing from the settings can
+  also be one whose entry didn't load.
 - **It isn't a thread.** Clients choose thread ids, so the runtime refuses a login VM's id everywhere but in `loginVm`. A
   new method that takes a `VmId` must too.
 - **Its paths mean nothing to a user.** The agent's tool calls are rebuilt from their arguments with the paths of the thread's
@@ -1323,7 +1329,7 @@ sends logins to another address. Run it after changing Codex's drive, route, log
 
 `vp run vm:prove:acp` ([`acp.ts`](../../scripts/vm-prove/acp.ts)) proves ACP agents, with upstream's scripted agent and one that does as
 told, in the thread's VM and in a login VM ([`acp-login.ts`](../../scripts/vm-prove/acp-login.ts)), all run by the guest's `node`. Its part
-[`acp-opencode.ts`](../../scripts/vm-prove/acp-opencode.ts) runs the real OpenCode with a scripted model that asks for every built-in tool. It needs no login. What upstream's ACP code does on the host is also checked without a VM, by
+[`acp-opencode.ts`](../../scripts/vm-prove/acp-opencode.ts) runs the real OpenCode with a scripted model that asks for every built-in tool. [`acp-opencode-threads.ts`](../../scripts/vm-prove/acp-opencode-threads.ts) has its threads stop, crash, delegate, renew a sign-in and go. They need no login. What upstream's ACP code does on the host is also checked without a VM, by
 [`AcpVm.test.ts`](../../apps/server/src/orchestration-v2/Adapters/AcpVm.test.ts). Run both after changing `AcpVm*.ts` or how a persistent process
 runs.
 
