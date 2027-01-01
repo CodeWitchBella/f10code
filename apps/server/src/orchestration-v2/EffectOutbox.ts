@@ -15,6 +15,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { OrchestrationV2ProviderThread } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
@@ -133,6 +134,13 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("vm.delete"),
   }),
+  /** Deletes what agents keep of the thread outside of its VM. Needs nothing of its records. */
+  Schema.Struct({
+    type: Schema.Literal("agent-sessions.delete"),
+    sessions: Schema.Array(
+      Schema.Struct({ instanceId: ProviderInstanceId, ids: Schema.Array(Schema.String) }),
+    ),
+  }),
   /** Stops an archived thread's VM and drops its hibernation snapshot; the disk stays. */
   Schema.Struct({
     type: Schema.Literal("vm.stop"),
@@ -168,6 +176,7 @@ export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
   "terminal.cleanup",
   "preview.cleanup",
   "vm.delete",
+  "agent-sessions.delete",
   "vm.stop",
   "attachment.cleanup",
   "thread-content.purge",
@@ -185,7 +194,7 @@ export const PROCESS_BOUND_EFFECT_TYPES = [
   "runtime-request.respond",
 ] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
 
-export const EFFECT_LANES = ["control", "turns", "titles", "housekeeping"] as const;
+export const EFFECT_LANES = ["control", "turns", "titles", "agents", "housekeeping"] as const;
 export type EffectLane = (typeof EFFECT_LANES)[number];
 
 // Each lane has its own worker pool, so a wedged provider turn cannot starve a Stop or a cleanup.
@@ -207,6 +216,8 @@ const EFFECT_LANE_BY_TYPE: Record<OrchestrationEffectRequestV2["type"], EffectLa
   "terminal.cleanup": "housekeeping",
   "preview.cleanup": "housekeeping",
   "vm.delete": "housekeeping",
+  // An agent takes its time for it, and checkpoints wait in housekeeping.
+  "agent-sessions.delete": "agents",
   "vm.stop": "housekeeping",
   "attachment.cleanup": "housekeeping",
   "thread-content.purge": "housekeeping",
@@ -220,6 +231,7 @@ const EFFECT_TYPES_BY_LANE: Record<
     control: [],
     turns: [],
     titles: [],
+    agents: [],
     housekeeping: [],
   };
   for (const [effectType, lane] of Object.entries(EFFECT_LANE_BY_TYPE) as Array<
@@ -433,6 +445,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       control: yield* Queue.dropping<void>(64),
       turns: yield* Queue.dropping<void>(64),
       titles: yield* Queue.dropping<void>(64),
+      agents: yield* Queue.dropping<void>(64),
       housekeeping: yield* Queue.dropping<void>(64),
     } satisfies Record<EffectLane, Queue.Queue<void>>;
     const cancellationSignals = new Map<string, Deferred.Deferred<void>>();
@@ -844,6 +857,13 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           WHERE status = 'running'
             AND effect_type IN ${sql.in(REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS)}
           RETURNING effect_id
+        `;
+        // Their provider may load now, and nothing else knows these sessions any more.
+        yield* sql`
+          UPDATE orchestration_v2_effect_outbox
+          SET status = 'pending', attempt_count = 0, completed_at = NULL,
+            available_at = ${now}, updated_at = ${now}
+          WHERE status = 'failed' AND effect_type = 'agent-sessions.delete'
         `;
         if (requeuedRows.length > 0 || cancelledRows.length > 0) {
           yield* notifyAvailable(EFFECT_LANES, requeuedRows.length + cancelledRows.length);

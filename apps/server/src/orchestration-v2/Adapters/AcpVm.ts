@@ -90,6 +90,7 @@ export class AcpVmRefusedError extends Schema.TaggedError<AcpVmRefusedError>()(
       "host",
       "missingThread",
       "onHost",
+      "silent",
     ]),
     /** How many threads have an agent in the login VM that is `full`. */
     threads: Schema.optionalKey(Schema.Number),
@@ -114,6 +115,8 @@ export class AcpVmRefusedError extends Schema.TaggedError<AcpVmRefusedError>()(
         return "The thread that the agent should run for could not be found, so no VM was started for it.";
       case "onHost":
         return "T3 Code runs ACP agents only in the VM of a thread, never on this computer.";
+      case "silent":
+        return "The VM with this provider's sign-in doesn't answer. Send the message again in a few minutes.";
     }
   }
 }
@@ -262,7 +265,9 @@ const mostThreadsIn = Effect.fnUntraced(function* (handle: VmHandle) {
     onNone: () => "",
     onSome: ({ stdout }) => decodeGuestText(stdout),
   });
-  const mib = Number(MEMORY_TOTAL.exec(said)?.[1] ?? 0) / 1024;
+  const total = MEMORY_TOTAL.exec(said)?.[1];
+  if (total === undefined) return yield* new AcpVmRefusedError({ reason: "silent" });
+  const mib = Number(total) / 1024;
   return Math.max(1, Math.floor((mib - MEMORY_RESERVE_MIB) / MEMORY_PER_THREAD_MIB));
 });
 
@@ -780,7 +785,6 @@ const makeOwnRuns = Effect.fnUntraced(function* (
   );
   const command = [settings.commandPath, ...settings.commandArgs];
   const spawnFor = Effect.fnUntraced(function* (owner: ThreadId) {
-    yield* Effect.acquireRelease(turns.take(1), () => turns.release(1));
     const handle = yield* runtime.loginVm(instanceId);
     const { home, login: known } = loginHome(handle, OWN_FOLDER, command, recipe);
     const login = {
@@ -809,13 +813,14 @@ const makeOwnRuns = Effect.fnUntraced(function* (
   });
   const context = yield* Effect.context<Effect.Services<ReturnType<typeof spawnFor>>>();
   const inLoginVm =
-    (owner: ThreadId) =>
+    (owner: ThreadId, turn: Effect.Effect<unknown, never, Scope.Scope> = Effect.void) =>
     <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
         Effect.provideService(
           ChildProcessSpawner.ChildProcessSpawner,
           ChildProcessSpawner.make(() =>
-            spawnFor(owner).pipe(
+            turn.pipe(
+              Effect.andThen(spawnFor(owner)),
               Effect.mapError((cause) => processError("spawn", cause.message, cause)),
               Effect.provide(Context.omit(Scope.Scope)(context)),
             ),
@@ -826,7 +831,11 @@ const makeOwnRuns = Effect.fnUntraced(function* (
         Effect.provideService(AgentScope, AgentScope.defaultValue()),
       );
   const input = { instanceId, settings, environment: {} };
-  const inOwn = inLoginVm(OWN_SESSIONS);
+  // What gives up on its text also gives up its wait.
+  const takeTurn = Effect.acquireRelease(turns.take(1), () => turns.release(1), {
+    interruptible: true,
+  });
+  const inOwn = inLoginVm(OWN_SESSIONS, takeTurn);
   const texts = yield* inOwn(makeAcpRegistryTextGeneration(input));
   return {
     vmTextGeneration: () => ({
@@ -839,7 +848,8 @@ const makeOwnRuns = Effect.fnUntraced(function* (
         sessionIds,
         (sessionId) => deleteAcpRegistrySession({ ...input, cwd: OWN_FOLDER, sessionId }),
         { discard: true },
-      ).pipe(inLoginVm(threadId)),
+        // Before it starts, so that the wait for a slow name isn't counted as the agent's.
+      ).pipe(inLoginVm(threadId), (deletion) => turns.withPermit(deletion)),
   } satisfies Pick<ProviderInstance, "vmTextGeneration" | "vmDeleteSessions">;
 });
 

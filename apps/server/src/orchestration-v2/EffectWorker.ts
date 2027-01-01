@@ -721,7 +721,6 @@ export const layerExecutor: Layer.Layer<
                   yield* projectionStore.filterUnnamedHtmlRenderIds(effect.threadId, pages),
                 );
               }
-              yield* resourceCleanup.cleanupAgentSessions(effect.threadId);
             }).pipe(
               Effect.mapError(
                 (cause) =>
@@ -732,6 +731,19 @@ export const layerExecutor: Layer.Layer<
                   }),
               ),
             );
+          case "agent-sessions.delete":
+            return resourceCleanup
+              .cleanupAgentSessions(effect.threadId, effect.request.sessions)
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new OrchestrationEffectExecutionError({
+                      effectId: effect.id,
+                      effectType: effect.request.type,
+                      cause,
+                    }),
+                ),
+              );
           // Effects run in order per thread, so a turn sent after an unarchive starts after this.
           case "vm.stop":
             return threads.stopArchivedVm(effect.threadId).pipe(
@@ -1194,6 +1206,7 @@ const DEFAULT_EFFECT_LANE_OPTIONS: Record<EffectOutbox.EffectLane, Orchestration
     turns: { concurrency: 20, hardCap: 64, slotWait: Duration.seconds(10) },
     // Equal caps keep at most three generations running even after their slots time out.
     titles: { concurrency: 3, hardCap: 3, slotWait: Duration.seconds(30) },
+    agents: { concurrency: 2, hardCap: 2, slotWait: Duration.seconds(30) },
     housekeeping: { concurrency: 4, hardCap: 8, slotWait: Duration.seconds(30) },
   };
 const DEFAULT_EFFECT_WORKER_LIVENESS_POLL_INTERVAL_MS = 30_000;

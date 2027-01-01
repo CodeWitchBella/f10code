@@ -7,6 +7,7 @@ import {
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
+import { agentSessions } from "./ResourceCleanupService.ts";
 import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 
@@ -286,6 +287,17 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       threadId: command.threadId,
       request: { type: "vm.delete" },
     });
+    const ofAgents = projection.providerThreads.filter(
+      ({ appThreadId, driver }) => appThreadId === command.threadId && driver === "acpRegistry",
+    );
+    if (ofAgents.length > 0) {
+      effects.push({
+        id: `effect:${command.commandId}:agent-sessions.delete`,
+        commandId: command.commandId,
+        threadId: command.threadId,
+        request: { type: "agent-sessions.delete", sessions: agentSessions(ofAgents) },
+      });
+    }
   }
   const attachmentIds = Array.from(new Set(input.attachmentIds));
   if (attachmentIds.length > 0) {

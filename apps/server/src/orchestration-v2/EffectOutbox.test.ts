@@ -12,6 +12,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -1285,10 +1286,27 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
         ]);
         assert.isTrue(Option.isSome(yield* outbox.claimNext({ workerId: "crashed-worker" })));
         assert.isTrue(Option.isSome(yield* outbox.claimNext({ workerId: "crashed-worker" })));
+        // Given up on while its provider didn't load, which a restart can change.
+        const sessions = {
+          id: "effect:outbox-reclaim-c-sessions",
+          commandId: reclaimCommand,
+          threadId: ThreadId.make("thread:outbox-reclaim-sessions"),
+          request: {
+            type: "agent-sessions.delete" as const,
+            sessions: [{ instanceId: ProviderInstanceId.make("agent"), ids: ["session"] }],
+          },
+        };
+        yield* outbox.enqueue([sessions]);
+        yield* outbox.claimNext({ workerId: "crashed-worker", lane: "agents" });
+        yield* outbox.fail({ effectId: sessions.id, workerId: "crashed-worker", error: "" });
         assert.deepEqual(yield* outbox.reconcileAfterProcessLoss, {
           cancelled: 1,
           requeued: 1,
         });
+        const again = Option.getOrThrow(
+          yield* outbox.claimNext({ workerId: "recovery-worker", lane: "agents" }),
+        );
+        assert.deepInclude(again, { request: sessions.request, attemptCount: 1 });
         assert.equal(
           Option.getOrThrow(yield* outbox.get("effect:outbox-reclaim-a-provider-start")).status,
           "cancelled",

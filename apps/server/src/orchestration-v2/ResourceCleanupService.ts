@@ -1,5 +1,9 @@
 import { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
-import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
+import {
+  isProviderNativeSubagentThread,
+  type OrchestrationV2ProviderThread,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { threadVmId, VmId } from "@t3tools/contracts/vm";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
@@ -23,6 +27,7 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { VmBranches } from "../vm/VmBranches.ts";
 import { VmGivenCredentials } from "../vm/VmGivenCredentials.ts";
@@ -52,6 +57,29 @@ export class ResourceCleanupError extends Schema.TaggedError<ResourceCleanupErro
   },
 ) {}
 
+export interface AgentSessions {
+  readonly instanceId: ProviderInstanceId;
+  readonly ids: ReadonlyArray<string>;
+}
+
+export const agentSessions = (
+  providerThreads: ReadonlyArray<OrchestrationV2ProviderThread>,
+): ReadonlyArray<AgentSessions> =>
+  providerThreads.flatMap(({ providerInstanceId, nativeThreadRef }) =>
+    nativeThreadRef?.nativeId == null
+      ? []
+      : [{ instanceId: providerInstanceId, ids: [nativeThreadRef.nativeId] }],
+  );
+
+/** Its entry can be invalid, or its secrets locked. */
+class AgentNotLoadedError extends Schema.TaggedError<AgentNotLoadedError>()("AgentNotLoadedError", {
+  instanceId: Schema.String,
+}) {
+  override get message(): string {
+    return `The provider ${this.instanceId} isn't loaded, so its sessions could not be deleted.`;
+  }
+}
+
 export class ResourceCleanupService extends Context.Reference<{
   readonly cleanupScheduledTasks: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
   readonly cleanupTerminals: (threadId: string) => Effect.Effect<void, ResourceCleanupError>;
@@ -71,7 +99,10 @@ export class ResourceCleanupService extends Context.Reference<{
    */
   readonly cleanupVm: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
   /** Deletes what agents keep of a deleted thread outside of its VM. */
-  readonly cleanupAgentSessions: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
+  readonly cleanupAgentSessions: (
+    threadId: ThreadId,
+    known: ReadonlyArray<AgentSessions>,
+  ) => Effect.Effect<void, ResourceCleanupError>;
 }>("t3/orchestration-v2/ResourceCleanupService", {
   defaultValue: () => ({
     cleanupScheduledTasks: () => Effect.void,
@@ -103,22 +134,28 @@ export const layer = Layer.effect(
     const projects = yield* ProjectStore.ProjectStoreV2;
     const path = yield* Path.Path;
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const settings = yield* ServerSettingsService;
     const noticeServices = Context.make(ProjectionStore.ProjectionStoreV2, projections).pipe(
       Context.add(EventSink.EventSinkV2, yield* EventSink.EventSinkV2),
       Context.add(IdAllocator.IdAllocatorV2, yield* IdAllocator.IdAllocatorV2),
     );
     return {
       cleanupAgentSessions: Effect.fn("ResourceCleanupService.cleanupAgentSessions")(
-        function* (threadId: ThreadId) {
-          const { providerThreads } = yield* projections.getThreadRecords(threadId, [
-            "providerThreads",
-          ]);
-          const byInstance = Map.groupBy(providerThreads, (thread) => thread.providerInstanceId);
+        function* (threadId: ThreadId, known: ReadonlyArray<AgentSessions>) {
+          // One that opened while the thread was deleted is only in the records, which can be gone.
+          const recorded = yield* projections.getThreadRecords(threadId, ["providerThreads"]).pipe(
+            Effect.map(({ providerThreads }) => agentSessions(providerThreads)),
+            Effect.orElseSucceed(() => []),
+          );
+          const byInstance = Map.groupBy([...known, ...recorded], ({ instanceId }) => instanceId);
           for (const [instanceId, sessions] of byInstance) {
+            const ids = new Set(sessions.flatMap((session) => session.ids));
+            if (ids.size === 0) continue;
             const instance = yield* instances.getInstance(instanceId);
-            const ids = sessions.flatMap(({ nativeThreadRef }) => nativeThreadRef?.nativeId ?? []);
-            if (instance?.vmDeleteSessions === undefined || ids.length === 0) continue;
-            yield* instance.vmDeleteSessions(threadId, ids);
+            if (instance === undefined && (yield* settings.hasProviderInstance(instanceId))) {
+              return yield* new AgentNotLoadedError({ instanceId });
+            }
+            yield* instance?.vmDeleteSessions?.(threadId, [...ids]) ?? Effect.void;
           }
         },
         (effect, threadId) =>
