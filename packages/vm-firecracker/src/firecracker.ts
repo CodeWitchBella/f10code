@@ -31,6 +31,15 @@ export const SETUP_HOME_BOOT_ARG = "t3.home=overlay";
 export const SETUP_BUILD_BOOT_ARGS = `${BOOT_ARGS} t3.setup=build`;
 
 /**
+ * For a login VM, which may use all of the computer's memory: systemd would give `/tmp` half of it. And
+ * freed memory goes back to the host in blocks of 64 KiB. Of the usual 2 MiB, ended agents leave too few whole.
+ */
+export const LOGIN_VM_BOOT_ARGS = [
+  "systemd.mount-extra=tmpfs:/tmp:tmpfs:mode=1777,nosuid,nodev,size=1G,nr_inodes=1m",
+  "page_reporting.page_reporting_order=4",
+].join(" ");
+
+/**
  * Firecracker's default, Unsafe, never offers the guest a flush, so a host crash can lose writes
  * the guest's ext4 believes durable. Only the data disk is writable; read-only drives have
  * nothing to flush.
@@ -223,6 +232,8 @@ export interface VmBootConfig {
   readonly bootArgs: string;
   readonly vcpuCount: number;
   readonly memoryMib: number;
+  /** The host gets back what the guest frees. Not for a VM that hibernates: it becomes part of the snapshot. */
+  readonly returnsMemory?: boolean;
   readonly guestCid: number;
   readonly vsockPath: string;
 }
@@ -282,6 +293,19 @@ export const configureVm = Effect.fn("VmRuntime.configureVm")(
       ...(config.claude === undefined || config.userConfig === undefined
         ? []
         : [["/drives/user_config", drive("user_config", config.userConfig)] as const]),
+      ...(config.returnsMemory !== true
+        ? []
+        : [
+            [
+              "/balloon",
+              {
+                amount_mib: 0,
+                deflate_on_oom: true,
+                stats_polling_interval_s: 0,
+                free_page_reporting: true,
+              },
+            ] as const,
+          ]),
       ["/vsock", { guest_cid: config.guestCid, uds_path: config.vsockPath }],
     ];
     for (const [route, payload] of calls) {

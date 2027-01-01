@@ -63,6 +63,7 @@ import {
   sendCtrlAltDel,
   setVmPaused,
   SETUP_BUILD_BOOT_ARGS,
+  LOGIN_VM_BOOT_ARGS,
   SETUP_HOME_BOOT_ARG,
   SETUP_LAYER_BOOT_ARGS,
   startGuest,
@@ -564,6 +565,7 @@ const make = Effect.gen(function* () {
   const imageGate = yield* VmImageGate;
   const environment = yield* HostProcess.Environment;
   const userId = yield* HostProcess.UserId;
+  const totalMemoryBytes = yield* HostProcess.TotalMemoryBytes;
   const pid = yield* HostProcess.ProcessId;
   const onShutdownSignal = yield* HostProcess.OnShutdownSignal;
   const layerContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
@@ -2253,7 +2255,10 @@ const make = Effect.gen(function* () {
       [
         setup === undefined ? BOOT_ARGS : SETUP_LAYER_BOOT_ARGS,
         ...(setupHome === undefined ? [] : [SETUP_HOME_BOOT_ARG]),
+        ...(isLoginVm ? [LOGIN_VM_BOOT_ARGS] : []),
       ].join(" ");
+    // All threads of a provider share its login VM, so only the computer's memory limits it.
+    const memoryMib = isLoginVm ? Math.floor(totalMemoryBytes() / 1024 ** 2) : settings.memoryMib;
     const startFailure = (cause: { readonly message: string }) =>
       new VmBootError({ vmId, stage: "start", cause, detail: cause.message });
     const agentDrive = yield* agentDrives
@@ -2288,7 +2293,7 @@ const make = Effect.gen(function* () {
         vsockPath: IN_VM.vsock,
         bootArgs: bootArgs(),
         vcpuCount: settings.vcpuCount,
-        memoryMib: settings.memoryMib,
+        memoryMib,
       });
     // What a cold boot would run over now, without a setup that is yet to be made again.
     const current = yield* inputsOver(sources);
@@ -2367,7 +2372,7 @@ const make = Effect.gen(function* () {
           agent: { path: paths.vsock, vsockPort: GuestAgent.GUEST_AGENT_PORT },
           proxyConnections,
           inputs,
-          memoryBytes: settings.memoryMib * 1024 ** 2,
+          memoryBytes: memoryMib * 1024 ** 2,
           leases: 0,
           sessions: new Set(),
           idleTimer: undefined,
@@ -2452,7 +2457,8 @@ const make = Effect.gen(function* () {
             userConfig: userConfig === undefined ? undefined : IN_VM.userConfig,
             bootArgs: bootArgs(),
             vcpuCount: settings.vcpuCount,
-            memoryMib: settings.memoryMib,
+            memoryMib,
+            returnsMemory: isLoginVm,
             guestCid,
             vsockPath: IN_VM.vsock,
           });

@@ -75,6 +75,7 @@ exec 9>&-`;
 
 // OpenCode looks for managed config only in /etc, which the VM's user can't write. So this process
 // gets an /etc of its own, with the drive in that place. It doesn't start without the config.
+// The VM's /dev/shm could take half of the computer's memory, so it also gets a small one.
 const WITH_MANAGED_CONFIG = `mkdir -p /tmp/.etc
 mount --rbind /etc /tmp/.etc
 mount -t tmpfs etc /etc
@@ -82,6 +83,7 @@ ln -s /tmp/.etc/* /etc/
 ln -s /opt/claude /etc/opencode
 echo '${WITHOUT_TOOLS}' > /etc/opencode-without-tools.json
 mount -o remount,ro /etc
+mount -t tmpfs -o mode=1777,nosuid,nodev,size=256M shm /dev/shm
 [ -r /etc/opencode/opencode.json ]
 ${DATABASE_FIRST}
 exec setpriv --inh-caps=-all --ambient-caps=-all "$@"`;

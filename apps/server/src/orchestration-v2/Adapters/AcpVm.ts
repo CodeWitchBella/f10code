@@ -36,7 +36,6 @@ import {
 import * as EffectAcpErrors from "effect-acp/errors";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -54,7 +53,6 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ServerConfig from "../../config.ts";
 import { HOST_THREADS_REFUSED } from "../../hostThreads.ts";
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
-import { decodeGuestText, runGuestCommand } from "../../vm/guestCommand.ts";
 import { makeVmAgentProcess, vmAgentHandle } from "../../vm/VmAgentProcess.ts";
 import { makeStageVmAttachments } from "../../vm/VmAttachments.ts";
 import { type VmLoginRecipe, VmLoginProcesses, VmLoginRecipes } from "../../vm/VmLoginAgents.ts";
@@ -86,14 +84,10 @@ export class AcpVmRefusedError extends Schema.TaggedError<AcpVmRefusedError>()(
       "broken",
       "crashed",
       "ended",
-      "full",
       "host",
       "missingThread",
       "onHost",
-      "silent",
     ]),
-    /** How many threads have an agent in the login VM that is `full`. */
-    threads: Schema.optionalKey(Schema.Number),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {
@@ -109,14 +103,10 @@ export class AcpVmRefusedError extends Schema.TaggedError<AcpVmRefusedError>()(
         return "The agent ended unexpectedly. Send the message again.";
       case "ended":
         return "The agent ended with this thread's VM. Send the message again.";
-      case "full":
-        return `${this.threads ?? "Too many"} threads are using this provider, which is as many as the VM with its sign-in has memory for. Stop one or wait until one is done, then send the message again a few minutes later. With more memory per VM in the settings, more can run at once.`;
       case "missingThread":
         return "The thread that the agent should run for could not be found, so no VM was started for it.";
       case "onHost":
         return "T3 Code runs ACP agents only in the VM of a thread, never on this computer.";
-      case "silent":
-        return "The VM with this provider's sign-in doesn't answer. Send the message again in a few minutes.";
     }
   }
 }
@@ -167,12 +157,15 @@ const AWAKE_FOR_ANSWER = "10 seconds";
  * Keeps the VM awake for the agent's work and for each message to it. A VM that hibernated before
  * the answer would keep both sides waiting, since nothing else wakes it.
  */
-const keepAwake = Effect.fnUntraced(function* (process: VmPersistentProcess) {
+const keepAwake = Effect.fnUntraced(function* (
+  process: VmPersistentProcess,
+  atRest: Effect.Effect<void>,
+) {
   const scope = yield* Effect.scope;
   // It holds its VM from its start.
   let working = true;
   let asking = 0;
-  const rest = Effect.suspend(() => (working || asking > 0 ? Effect.void : process.idle));
+  const rest = Effect.suspend(() => (working || asking > 0 ? Effect.void : atRest));
   return {
     /** Fails when the agent ended with its VM. */
     before: Effect.fnUntraced(function* (holds: boolean) {
@@ -246,31 +239,6 @@ const SAVE_EACH_SECOND = "(while kill -0 $$; do sync; sleep 1; done >/dev/null 2
 
 const START_AT_LOGIN = `${IN_EMPTY_FOLDER} && ${SAVE_EACH_SECOND} && exec "$@"`;
 
-// With no memory left in a login VM, every thread's agent crawls or is killed. OpenCode takes 250 MiB
-// in a new thread. The reserve is for the system and for one run that is no thread's (`makeOwnRuns`).
-const MEMORY_PER_THREAD_MIB = 300;
-const MEMORY_RESERVE_MIB = 600;
-
-const MEMORY_TOTAL = /^MemTotal:\s+(\d+) kB$/mu;
-
-/** How many threads' agents fit. The VM can be from before its memory setting was changed. */
-const mostThreadsIn = Effect.fnUntraced(function* (handle: VmHandle) {
-  const read = yield* runGuestCommand(handle, {
-    command: ["cat", "/proc/meminfo"],
-    cwd: VM_GUEST_HOME,
-    maxOutputBytes: 64 * 1024,
-    timeout: Duration.seconds(10),
-  });
-  const said = Option.match(read, {
-    onNone: () => "",
-    onSome: ({ stdout }) => decodeGuestText(stdout),
-  });
-  const total = MEMORY_TOTAL.exec(said)?.[1];
-  if (total === undefined) return yield* new AcpVmRefusedError({ reason: "silent" });
-  const mib = Number(total) / 1024;
-  return Math.max(1, Math.floor((mib - MEMORY_RESERVE_MIB) / MEMORY_PER_THREAD_MIB));
-});
-
 /** A recipe's agent in its login VM, which takes `folder` for the project's. */
 const loginHome = (
   handle: VmHandle,
@@ -303,13 +271,11 @@ const openLoginHome = Effect.fn("AcpVm.openLoginHome")(function* (
 ) {
   const work = yield* makeVmWorkTools(place);
   const handle = yield* (yield* VmRuntime).loginVm(instanceId);
-  const threads = yield* mostThreadsIn(handle);
-  const started = yield* (yield* VmLoginProcesses).start(
-    { instanceId, threadId: place.threadId, work: work.handler },
-    threads,
-  );
-  if (started === undefined) return yield* new AcpVmRefusedError({ reason: "full", threads });
-  const { token, end } = started;
+  const { token, end } = yield* (yield* VmLoginProcesses).start({
+    instanceId,
+    threadId: place.threadId,
+    work: work.handler,
+  });
   const { home, login } = loginHome(handle, place.folder, command, recipe);
   return {
     ...home,
@@ -463,7 +429,10 @@ const makeOpenInVm = Effect.fnUntraced(function* (
           yield* Effect.addFinalizer(() => login.end);
           yield* process.exit.pipe(Effect.ignore, Effect.andThen(login.end), Effect.forkScoped);
         }
-        const awake = yield* keepAwake(process);
+        // A login VM runs on for as long as any thread of its provider works, and would keep the agents
+        // of all others in memory. The next message starts another one.
+        const atRest = login === undefined ? process.idle : Effect.ignore(process.kill());
+        const awake = yield* keepAwake(process, atRest);
         const noticed = Deferred.await(terminated).pipe(
           Effect.timeoutOption(NOTICE_END_TIMEOUT),
           Effect.asVoid,
@@ -768,7 +737,7 @@ const OWN_SESSIONS = ThreadId.make("t3");
 
 /**
  * What T3 Code itself asks the agent of a login VM: titles, branch names, and to delete sessions. That
- * agent gets no MCP server, so it has no tools. One runs at a time, in the memory that is kept free.
+ * agent gets no MCP server, so it has no tools. One runs at a time.
  */
 const makeOwnRuns = Effect.fnUntraced(function* (
   instanceId: ProviderInstanceId,
@@ -812,7 +781,7 @@ const makeOwnRuns = Effect.fnUntraced(function* (
       env: home.env,
       cwd: home.startsIn,
     });
-    return yield* guardedHandle(process, wire, yield* keepAwake(process), login);
+    return yield* guardedHandle(process, wire, yield* keepAwake(process, process.idle), login);
   });
   const context = yield* Effect.context<Effect.Services<ReturnType<typeof spawnFor>>>();
   const inLoginVm =
