@@ -87,7 +87,6 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
 - **Grow the login VM as it fills up,** to use less memory while idle. Its limit is the computer's whole
   memory, and the guest's bookkeeping for that takes about 1.6% of it: 1.3 GB at 64 GiB, against 0.6 GB for a VM that
   grew to 33 GiB and 0.1 GB for one still at 1 GiB. Something has to grow it in time, or a thread that suddenly needs a lot runs out.
-- **Several models on a new thread.** One VM for each, as T3 Code makes a worktree for each. Asked for on 2027-01-01.
 - **Move a VM thread to another project.** The conversation continues in a new VM of that project. To settle: what
   happens to the old VM and its unpushed work. Asked for on 2027-01-01.
 - **No agent on the host at all.** Claude and Codex still write commit messages, pull request texts and dictation cleanup there, and
