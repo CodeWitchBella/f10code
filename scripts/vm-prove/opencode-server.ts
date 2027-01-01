@@ -59,6 +59,61 @@ export const AT_LOGIN = `[ "$PWD" = /tmp/t3 ] || setsid -f flock -n /tmp/vm-prov
   sleep 0.2
 done' >/dev/null 2>&1 </dev/null`;
 
+export const DATABASE = `import sqlite3,os,json,time
+db = sqlite3.connect(os.path.expanduser("~/.local/share/opencode/opencode.db"))`;
+// As the sign-in of an OpenCode account leaves it. Only the first process finds none.
+export const SIGN_IN = `exec 8> /tmp/vm-prove-sign-in
+flock 8
+if [ ! -e "$HOME/.vm-prove-signed-in" ]; then
+/opt/claude/opencode models --standalone >/dev/null 2>&1 </dev/null
+python3 - <<'PYTHON'
+${DATABASE}
+value = {"type": "oauth", "methodID": "device", "access": "access-0", "refresh": "refresh-0", "expires": 1, "metadata": {"server": "https://${MODEL_HOST}"}}
+now = int(time.time() * 1000)
+db.execute("insert into credential (id, integration_id, label, value, active, time_created, time_updated) values (?, ?, ?, ?, 1, ?, ?)", ("cred_vmprove", "opencode", "default", json.dumps(value), now, now))
+db.commit()
+PYTHON
+touch "$HOME/.vm-prove-signed-in"
+sync
+fi
+exec 8>&-`;
+
+/** An account whose refresh tokens work once, and whose access tokens are due for renewal at once. */
+export const makeAccount = () => {
+  const renewals: Array<string> = [];
+  const refused: Array<string> = [];
+  let held: PromiseWithResolvers<void> | undefined;
+  let waiting = 0;
+  return {
+    renewals,
+    refused,
+    /** Keeps the answers to renewals back, which use up their token all the same. */
+    hold: () => void (held = Promise.withResolvers<void>()),
+    release: () => {
+      held?.resolve();
+      held = undefined;
+    },
+    waiting: () => waiting,
+    answer: async (route: string, body: string) => {
+      if (route !== "/auth/device/token") return undefined;
+      const used = /refresh-\d+/u.exec(body)?.[0] ?? "none";
+      if (used !== `refresh-${renewals.length}`) {
+        refused.push(used);
+        return { status: 400, body: '{"error":"invalid_grant"}' };
+      }
+      renewals.push(used);
+      const { length } = renewals;
+      waiting += 1;
+      await held?.promise;
+      waiting -= 1;
+      // It renews what lasts for less than five minutes.
+      return {
+        body: `{"access_token":"access-${length}","refresh_token":"refresh-${length}","expires_in":301}`,
+      };
+    },
+  };
+};
+
 export interface OpenCodeProofOptions {
   readonly images: Option.Option<string>;
   readonly logs: Option.Option<string>;

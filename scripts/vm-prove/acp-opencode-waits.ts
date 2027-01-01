@@ -10,21 +10,27 @@ import { loginVmId } from "@t3tools/vm-firecracker/runtime";
 import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 
+import { openCodeRecipe } from "../../apps/server/src/orchestration-v2/Adapters/AcpVmOpenCode.ts";
 import { VM_COMMANDS_ENDED } from "../../apps/server/src/vm/VmBackgroundCommands.ts";
 import { awaitSettledRun, encodeJson, randomId, type T3Client } from "../vm-prove.ts";
 import {
+  makeAccount,
+  MODEL_HOST,
   type OpenCodeProofOptions,
   order,
   scriptedProvider,
   setUpOpenCode,
+  SIGN_IN,
 } from "./opencode-server.ts";
 import {
   awaitHibernated,
   check,
   launchVmThread,
+  openClient,
   openProject,
   type ProofRun,
   replyOf,
@@ -36,7 +42,15 @@ const P = "20 OpenCode waits";
 const OPENCODE = ProviderInstanceId.make("acp_opencode");
 /** For a thread that is alone in its login VM. */
 const ALONE = ProviderInstanceId.make("acp_opencode_alone");
+/** Takes its time to end, and says when it begins to. */
+const LINGERS = ProviderInstanceId.make("acp_opencode_lingers");
+/** Has a sign-in, which it renews each time. */
+const RENEWS = ProviderInstanceId.make("acp_opencode_renews");
 const MODEL = "scripted/plain";
+const ENDING = "the agent is ending";
+const LINGER = `trap 'curl -s -d "${ENDING}" https://${MODEL_HOST}/report; sleep 3; exit 0' TERM
+"$@" <&0 &
+wait`;
 /** How long the second server holds a VM for a command. */
 const SHORT_HOLD_SECONDS = 5;
 
@@ -64,6 +78,7 @@ const background = (command: string) => ["work_shell", { command, background: tr
 const lastRun = ({ runs }: Projection) => runs.at(-1);
 const listed = ({ providerThreads }: Projection) =>
   providerThreads.flatMap(({ pendingBackgroundTasks }) => pendingBackgroundTasks ?? []);
+const RESTARTED = "the T3 server restarted, and this background work was cancelled";
 const idsIn = (text: string) => [...text.matchAll(/with id ([0-9a-f]{8})/gu)].map(([, id]) => id);
 
 export const proveOpenCodeWaits = Effect.fn("vmProve.openCodeWaits")(function* (
@@ -76,9 +91,20 @@ export const proveOpenCodeWaits = Effect.fn("vmProve.openCodeWaits")(function* (
       ...scriptedProvider("vm-prove", { plain: { name: "Plain" } }),
     }),
   };
+  const account = makeAccount();
   const openCode = yield* setUpOpenCode(options, {
     name: "opencode-waits",
-    instances: { [OPENCODE]: { before: ":", env }, [ALONE]: { before: ":", env } },
+    instances: {
+      [OPENCODE]: { before: ":", env },
+      [ALONE]: { before: ":", env },
+      [LINGERS]: {
+        before: ":",
+        env,
+        command: ["/bin/bash", "-c", LINGER, "bash", ...openCodeRecipe.command],
+      },
+      [RENEWS]: { before: SIGN_IN, env },
+    },
+    other: (request, body) => account.answer(request.url ?? "", body),
     settings: () => ({ defaultModelSelection: { instanceId: OPENCODE, model: MODEL } }),
     projectFiles: {},
   });
@@ -115,7 +141,8 @@ export const proveOpenCodeWaits = Effect.fn("vmProve.openCodeWaits")(function* (
       ),
     );
 
-  const on = (client: T3Client, projectId: Parameters<typeof launchVmThread>[0]["projectId"]) => {
+  type ProjectId = Parameters<typeof launchVmThread>[0]["projectId"];
+  const on = (client: T3Client) => {
     const read = (threadId: ThreadId) => client["orchestration.getThreadProjection"]({ threadId });
     const until = (
       threadId: ThreadId,
@@ -127,11 +154,13 @@ export const proveOpenCodeWaits = Effect.fn("vmProve.openCodeWaits")(function* (
         Effect.timeoutOption(timeout),
         Effect.flatMap(Option.match({ onNone: () => read(threadId), onSome: Effect.succeed })),
       );
-    const launch = (text: string, instanceId = OPENCODE) =>
-      Effect.map(
-        launchVmThread({ client, projectId }, text, { instanceId, model: MODEL }),
-        ({ threadId }) => threadId,
-      );
+    const launchIn =
+      (projectId: ProjectId) =>
+      (text: string, instanceId = OPENCODE) =>
+        Effect.map(
+          launchVmThread({ client, projectId }, text, { instanceId, model: MODEL }),
+          ({ threadId }) => threadId,
+        );
     const command = Effect.fnUntraced(function* (threadId: ThreadId) {
       return { commandId: CommandId.make(yield* randomId), threadId };
     });
@@ -182,7 +211,56 @@ export const proveOpenCodeWaits = Effect.fn("vmProve.openCodeWaits")(function* (
       });
       return { questions, after: yield* settled(threadId, before) };
     }, Effect.scoped);
-    return { read, until, launch, command, stop, settled, openQuestion, answered };
+    const look = order([["work_shell", { command: "pgrep -fx 'sleep 4321' || echo none" }]]);
+    /** Whether a command that a restart ended is off the list, and told with the next message and not before. */
+    const endedByRestart = Effect.fnUntraced(function* (
+      threadId: ThreadId,
+      before: Projection,
+      patience = 1,
+    ) {
+      const [id = "none"] = listed(before).map(({ taskId }) => taskId);
+      yield* until(threadId, (now) => listed(now).length === 0);
+      yield* Effect.sleep("5 seconds");
+      const now = yield* read(threadId);
+      const from = models.seen.length;
+      const after = yield* send(
+        client,
+        threadId,
+        order([
+          [
+            "work_shell",
+            {
+              command: `for i in $(seq ${patience}); do pgrep -fx 'sleep 4321' || { echo none after $i; exit; }; sleep 1; done`,
+            },
+          ],
+        ]),
+      );
+      const told = models.seen
+        .slice(from)
+        .some(({ prompt }) => prompt.includes(RESTARTED) && prompt.includes(id));
+      return {
+        ok:
+          listed(before).length === 1 &&
+          listed(now).length === 0 &&
+          now.runs.length === before.runs.length &&
+          told &&
+          good(after) &&
+          replyOf(after).includes("none"),
+        detail: `listed ${listed(before).length}, then ${listed(now).length}; ${now.runs.length - before.runs.length} turns more; told: ${told}; ${summary(after).slice(-150)}`,
+      };
+    });
+    return {
+      read,
+      until,
+      launchIn,
+      command,
+      stop,
+      settled,
+      openQuestion,
+      answered,
+      look,
+      endedByRestart,
+    };
   };
   const valueOf = (question: Question | undefined, label: string) =>
     question?.options.find((option) => option.label === label)?.value ?? label;
@@ -192,8 +270,9 @@ export const proveOpenCodeWaits = Effect.fn("vmProve.openCodeWaits")(function* (
   const kept = yield* Effect.scoped(
     Effect.gen(function* () {
       const { client, projectId } = yield* openProject(server, openCode.fixtures.project);
-      const t = on(client, projectId);
-      const { read, until, launch, command, stop, settled, openQuestion, answered } = t;
+      const t = on(client);
+      const { read, until, command, stop, settled, openQuestion, answered, look } = t;
+      const launch = t.launchIn(projectId);
 
       const questions = Effect.gen(function* () {
         const a = yield* launch("hi");
@@ -318,6 +397,19 @@ export const proveOpenCodeWaits = Effect.fn("vmProve.openCodeWaits")(function* (
         );
         const workRuns = (yield* recordOf(VmId.make(a))) !== undefined;
         const during = yield* read(a);
+        const change = yield* Effect.exit(
+          client["orchestration.dispatchCommand"]({
+            type: "thread.tool-overrides.set",
+            ...(yield* command(a)),
+            toolOverrides: { mcpServers: { "vm-prove": false } },
+          }),
+        );
+        const refusal = Exit.isFailure(change) ? Cause.pretty(change.cause) : "none";
+        yield* push(
+          "While a command runs, the thread's MCP servers can't be changed, which would end it",
+          refusal.includes("still running background") && listed(yield* read(a)).length === 1,
+          `refusal: ${refusal.slice(0, 300)}; listed ${listed(yield* read(a)).length}`,
+        );
         const woken = yield* settled(a, started);
         const slept = yield* awaitHibernated(client, a);
         const message = wakesOf(woken);
@@ -363,6 +455,89 @@ export const proveOpenCodeWaits = Effect.fn("vmProve.openCodeWaits")(function* (
         );
       });
 
+      const stoppedWake = Effect.gen(function* () {
+        const a = yield* launch(order([background("sleep 4")]));
+        const before = yield* read(a);
+        const [id = "none"] = idsIn(replyOf(before));
+        const told = () =>
+          models.seen.filter(
+            ({ prompt }) => prompt.includes(VM_COMMANDS_ENDED) && prompt.includes(`- ${id} `),
+          ).length;
+        yield* read(a).pipe(
+          Effect.repeat({
+            schedule: Schedule.spaced("20 millis"),
+            until: ({ runs }) => runs.length > 1 && runs.at(-1)!.status === "running",
+          }),
+          Effect.timeout("30 seconds"),
+        );
+        yield* stop(a);
+        const stopped = yield* settled(a, before);
+        const toldByWake = told();
+        const next = yield* send(client, a, "hi");
+        const toldNext = told() - toldByWake;
+        const again = yield* send(client, a, order([background("sleep 3")]));
+        const woken = yield* settled(a, again);
+        yield* push(
+          "After a wake that was stopped before its turn, the next message tells what it had to, and later commands wake the thread",
+          lastRun(stopped)?.status === "interrupted" &&
+            toldByWake === 0 &&
+            good(next) &&
+            toldNext > 0 &&
+            woken.runs.length === again.runs.length + 1 &&
+            good(woken),
+          `the wake: ${lastRun(stopped)?.status}, told ${toldByWake}; next message told ${toldNext}; then ${woken.runs.length - again.runs.length} turns more`,
+        );
+      });
+
+      const lateMessage = Effect.gen(function* () {
+        const a = yield* launch("hi", LINGERS);
+        const isEnding = Effect.sync(() => models.reports.includes(ENDING)).pipe(
+          Effect.repeat({ schedule: Schedule.spaced("50 millis"), until: (ending) => ending }),
+          Effect.timeoutOption("1 minute"),
+        );
+        const ending = Option.isSome(yield* isEnding);
+        const after = yield* send(client, a, "hi");
+        yield* push(
+          "A message that comes while the idle agent ends is answered by the next one",
+          ending && good(after),
+          `ending: ${ending}; ${summary(after).slice(-300)}`,
+        );
+      });
+
+      const renewal = Effect.gen(function* () {
+        const a = yield* launch("hi", RENEWS);
+        const ended = recordOf(loginVmId(RENEWS)).pipe(
+          Effect.repeat({
+            schedule: Schedule.spaced("200 millis"),
+            until: (record) => record === undefined,
+          }),
+          Effect.timeoutOption("30 seconds"),
+          Effect.map(Option.isSome),
+        );
+        yield* ended;
+        const before = account.renewals.length;
+        // An agent renews as it starts, and gives its turn up after half a minute without an answer.
+        account.hold();
+        yield* send(client, a, "hi");
+        const asked = account.waiting() > 0;
+        // Longer than an idle agent stays.
+        yield* Effect.sleep("15 seconds");
+        const stayed = (yield* recordOf(loginVmId(RENEWS))) !== undefined;
+        account.release();
+        const gone = yield* ended;
+        const after = yield* send(client, a, "hi");
+        yield* push(
+          "An idle agent that renews its sign-in ends only after that, and the new sign-in is kept",
+          asked &&
+            stayed &&
+            gone &&
+            good(after) &&
+            account.renewals.length > before + 1 &&
+            account.refused.length === 0,
+          `asked: ${asked}; stayed: ${stayed}, then ended: ${gone}; ${account.renewals.length - before} renewals, refused: ${account.refused.join() || "none"}; ${summary(after).slice(-200)}`,
+        );
+      });
+
       const ways = {
         "Stop of the thread": stop,
         work_shell_stop: Effect.fnUntraced(function* (threadId: ThreadId) {
@@ -390,14 +565,7 @@ export const proveOpenCodeWaits = Effect.fn("vmProve.openCodeWaits")(function* (
               yield* Effect.sleep("6 seconds");
               const after = yield* read(a);
               const quiet = after.runs.length === runs.length && wakesOf(after).length === 0;
-              const next =
-                way === "archiving"
-                  ? undefined
-                  : yield* send(
-                      client,
-                      a,
-                      order([["work_shell", { command: "pgrep -fx 'sleep 4321' || echo none" }]]),
-                    );
+              const next = way === "archiving" ? undefined : yield* send(client, a, look);
               yield* push(
                 `After ${way} no command is listed or runs, and none wakes the thread`,
                 before === 1 &&
@@ -462,16 +630,21 @@ export const proveOpenCodeWaits = Effect.fn("vmProve.openCodeWaits")(function* (
           checked("commands that end together", together),
           endings,
           checked("a dead VM", killed),
+          checked("a stopped wake", stoppedWake),
+          checked("a late message", lateMessage),
+          checked("a slow renewal", renewal),
           checked("deletion", deleted),
         ],
-        { concurrency: 4, discard: true },
+        { concurrency: 6, discard: true },
       );
 
       // What the server leaves open as it ends.
       const [asking, running] = yield* Effect.all([launch("hi"), launch("hi")], { concurrency: 2 });
       yield* send(client, running, order([background("exec sleep 4321")]));
       yield* openQuestion(asking, order([ask("Still there?")]));
-      return { asking, running, listedBefore: listed(yield* read(running)).length };
+      // Until the agent rests, and only the command is left.
+      yield* Effect.sleep("12 seconds");
+      return { asking, running, before: yield* read(running) };
     }),
   );
 
@@ -482,16 +655,16 @@ export const proveOpenCodeWaits = Effect.fn("vmProve.openCodeWaits")(function* (
   const next = yield* start("opencode-waits-server-2.log", {
     VM_PROVE_COMMAND_HOLD_SECONDS: String(SHORT_HOLD_SECONDS),
   });
-  yield* Effect.scoped(
+  const lost = yield* Effect.scoped(
     Effect.gen(function* () {
       const { client, projectId } = yield* openProject(next, openCode.fixtures.other);
-      const { read, until, launch, command, settled } = on(client, projectId);
+      const { read, until, launchIn, command, settled, endedByRestart } = on(client);
+      const launch = launchIn(projectId);
 
       const restarted = Effect.gen(function* () {
         const idle = (projection: Projection) =>
           projection.runs.every(({ status }) => status !== "running" && status !== "queued");
         const asking = yield* until(kept.asking, idle);
-        const running = yield* until(kept.running, (now) => idle(now) && listed(now).length === 0);
         const question = asking.runtimeRequests.find(({ status }) => status === "pending");
         if (question !== undefined) {
           yield* client["orchestration.dispatchCommand"]({
@@ -508,21 +681,17 @@ export const proveOpenCodeWaits = Effect.fn("vmProve.openCodeWaits")(function* (
           });
         }
         const answered = yield* settled(kept.asking, asking);
-        const after = yield* send(
-          client,
-          kept.running,
-          order([["work_shell", { command: "pgrep -fx 'sleep 4321' || echo none" }]]),
-        );
         const told = models.seen.some(({ prompt }) => prompt.includes("late answer"));
         yield* push(
-          "After a server restart a question can still be answered, which starts a turn as with every provider, and no command is listed or runs",
-          kept.listedBefore === 1 &&
-            listed(running).length === 0 &&
-            good(answered) &&
-            told &&
-            good(after) &&
-            replyOf(after).includes("none"),
-          `question: ${question?.responseCapability.type}, answer told: ${told}, ${summary(answered).slice(-150)}; ${listed(running).length} listed; ${summary(after).slice(-150)}`,
+          "After a server restart a question can still be answered, which starts a turn as with every provider",
+          good(answered) && told,
+          `question: ${question?.responseCapability.type}, answer told: ${told}, ${summary(answered).slice(-150)}`,
+        );
+        const { ok, detail } = yield* endedByRestart(kept.running, kept.before);
+        yield* push(
+          "After a server restart no command is listed or runs, and the next message tells the agent, without a turn of its own",
+          ok,
+          detail,
         );
       });
       const paused = Effect.gen(function* () {
@@ -546,10 +715,47 @@ export const proveOpenCodeWaits = Effect.fn("vmProve.openCodeWaits")(function* (
           `slept: ${slept}; listed ${listed(during).length}; ${wakesOf(woken).map(({ text }) => text)}`,
         );
       });
-      yield* Effect.all([checked("a restart", restarted), checked("a pause", paused)], {
-        concurrency: 2,
-        discard: true,
+      const leavePaused = Effect.gen(function* () {
+        const a = yield* launch(order([background("exec sleep 4321")]));
+        yield* awaitHibernated(client, a);
+        return { a, before: yield* read(a) };
       });
+      const [, , pausedOne] = yield* Effect.all(
+        [checked("a restart", restarted), checked("a pause", paused), leavePaused],
+        { concurrency: 3 },
+      );
+      const a = yield* launch(order([background("exec sleep 4321")]));
+      return { "a paused": pausedOne, "a running": { a, before: yield* read(a) } };
+    }),
+  );
+
+  yield* next.child.kill({ killSignal: "SIGKILL" }).pipe(Effect.ignore);
+  yield* Console.log("Starting the server after it was killed...");
+  const last = yield* start("opencode-waits-server-3.log");
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const { endedByRestart } = on(yield* openClient(last));
+      yield* Effect.forEach(
+        Object.entries(lost),
+        ([which, { a, before }]) =>
+          checked(
+            `${which} command of a killed server`,
+            Effect.gen(function* () {
+              const { ok, detail } = yield* endedByRestart(
+                a,
+                before,
+                // A VM that hibernated still has it, until the guest sees that no server wants it.
+                which === "a paused" ? 40 : 1,
+              );
+              yield* push(
+                `After the server was killed, ${which} command isn't listed and doesn't stay, and the next message tells the agent`,
+                ok,
+                detail,
+              );
+            }),
+          ),
+        { concurrency: 2, discard: true },
+      );
     }),
   );
 });

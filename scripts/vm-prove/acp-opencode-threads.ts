@@ -19,11 +19,14 @@ import * as Schema from "effect/Schema";
 import { awaitSettledRun, encodeJson, randomId, type T3Client } from "../vm-prove.ts";
 import {
   AT_LOGIN,
+  DATABASE,
+  makeAccount,
   MODEL_HOST,
   type OpenCodeProofOptions,
   order,
   scriptedProvider,
   setUpOpenCode,
+  SIGN_IN,
 } from "./opencode-server.ts";
 import {
   check,
@@ -47,24 +50,6 @@ const LEAVES = ProviderInstanceId.make("acp_leaves");
 const BUSY = ProviderInstanceId.make("acp_busy");
 const BOOT_ID = "/proc/sys/kernel/random/boot_id";
 
-const DATABASE = `import sqlite3,os,json,time
-db = sqlite3.connect(os.path.expanduser("~/.local/share/opencode/opencode.db"))`;
-// As the sign-in of an OpenCode account leaves it. Only the first process finds none.
-const SIGN_IN = `exec 8> /tmp/vm-prove-sign-in
-flock 8
-if [ ! -e "$HOME/.vm-prove-signed-in" ]; then
-/opt/claude/opencode models --standalone >/dev/null 2>&1 </dev/null
-python3 - <<'PYTHON'
-${DATABASE}
-value = {"type": "oauth", "methodID": "device", "access": "access-0", "refresh": "refresh-0", "expires": 1, "metadata": {"server": "https://${MODEL_HOST}"}}
-now = int(time.time() * 1000)
-db.execute("insert into credential (id, integration_id, label, value, active, time_created, time_updated) values (?, ?, ?, ?, 1, ?, ?)", ("cred_vmprove", "opencode", "default", json.dumps(value), now, now))
-db.commit()
-PYTHON
-touch "$HOME/.vm-prove-signed-in"
-sync
-fi
-exec 8>&-`;
 /** Says whether its login VM's disk has been in use before. */
 const REPORT_DISK = `curl -s -d "disk $([ -e "$HOME/.vm-prove-used" ] && echo old || echo new)" https://${MODEL_HOST}/report
 touch "$HOME/.vm-prove-used"
@@ -89,30 +74,6 @@ const completed = (projection: OrchestrationV2ThreadProjection) =>
 const lastError = (projection: OrchestrationV2ThreadProjection) =>
   errorsOf(projection).at(-1) ?? "no error";
 const shell = (command: string) => order([["work_shell", { command }]]);
-
-/** An account whose refresh tokens work once, and whose access tokens are due for renewal at once. */
-const makeAccount = () => {
-  const renewals: Array<string> = [];
-  const refused: Array<string> = [];
-  return {
-    renewals,
-    refused,
-    answer: (route: string, body: string) => {
-      if (route !== "/auth/device/token") return undefined;
-      const used = /refresh-\d+/u.exec(body)?.[0] ?? "none";
-      if (used !== `refresh-${renewals.length}`) {
-        refused.push(used);
-        return { status: 400, body: '{"error":"invalid_grant"}' };
-      }
-      renewals.push(used);
-      const { length } = renewals;
-      // It renews what lasts for less than five minutes.
-      return {
-        body: `{"access_token":"access-${length}","refresh_token":"refresh-${length}","expires_in":301}`,
-      };
-    },
-  };
-};
 
 /** Keeps T3 Code's own requests, for titles and branches, waiting while it is told to. */
 const makeNames = () => {
