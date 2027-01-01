@@ -49,6 +49,7 @@ const TO_GUEST: ReadonlyMap<string, ReadonlySet<string>> = new Map(
     "session/prompt": ["sessionId"],
     "session/cancel": ["sessionId"],
     "session/close": ["sessionId"],
+    "session/delete": ["sessionId"],
     "session/set_mode": ["sessionId", "modeId"],
     "session/set_model": ["sessionId", "modelId"],
     "session/set_config_option": ["sessionId", "configId", "type", "value"],

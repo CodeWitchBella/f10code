@@ -8,6 +8,8 @@
     "./server": "./src/server.ts",
     "./server/adapter": "./src/server/adapter.ts",
     "./server/driver": "./src/server/driver.ts",
+    "./server/probe": "./src/server/probe.ts",
+    "./server/textGeneration": "./src/server/textGeneration.ts",
     "./testing": "./src/testing.ts",
     "./server/AcpRegistrySupport": "./src/server/AcpRegistrySupport.ts",
     "./server/AcpRegistryRuntimeCoordinator": "./src/server/AcpRegistryRuntimeCoordinator.ts"

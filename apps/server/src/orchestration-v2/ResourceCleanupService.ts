@@ -21,6 +21,7 @@ import {
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { VmBranches } from "../vm/VmBranches.ts";
@@ -43,6 +44,7 @@ export class ResourceCleanupError extends Schema.TaggedError<ResourceCleanupErro
       "attachment",
       "scheduled-tasks",
       "vm",
+      "agent-sessions",
     ]),
     threadId: Schema.optional(Schema.String),
     attachmentId: Schema.optional(Schema.String),
@@ -68,6 +70,8 @@ export class ResourceCleanupService extends Context.Reference<{
    * repository, once no other thread works there.
    */
   readonly cleanupVm: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
+  /** Deletes what agents keep of a deleted thread outside of its VM. */
+  readonly cleanupAgentSessions: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
 }>("t3/orchestration-v2/ResourceCleanupService", {
   defaultValue: () => ({
     cleanupScheduledTasks: () => Effect.void,
@@ -77,6 +81,7 @@ export class ResourceCleanupService extends Context.Reference<{
     cleanupAttachments: () => Effect.void,
     listHtmlRenderIds: () => Effect.succeed([]),
     cleanupVm: () => Effect.void,
+    cleanupAgentSessions: () => Effect.void,
   }),
 }) {}
 
@@ -97,11 +102,31 @@ export const layer = Layer.effect(
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const projects = yield* ProjectStore.ProjectStoreV2;
     const path = yield* Path.Path;
+    const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const noticeServices = Context.make(ProjectionStore.ProjectionStoreV2, projections).pipe(
       Context.add(EventSink.EventSinkV2, yield* EventSink.EventSinkV2),
       Context.add(IdAllocator.IdAllocatorV2, yield* IdAllocator.IdAllocatorV2),
     );
     return {
+      cleanupAgentSessions: Effect.fn("ResourceCleanupService.cleanupAgentSessions")(
+        function* (threadId: ThreadId) {
+          const { providerThreads } = yield* projections.getThreadRecords(threadId, [
+            "providerThreads",
+          ]);
+          const byInstance = Map.groupBy(providerThreads, (thread) => thread.providerInstanceId);
+          for (const [instanceId, sessions] of byInstance) {
+            const instance = yield* instances.getInstance(instanceId);
+            const ids = sessions.flatMap(({ nativeThreadRef }) => nativeThreadRef?.nativeId ?? []);
+            if (instance?.vmDeleteSessions === undefined || ids.length === 0) continue;
+            yield* instance.vmDeleteSessions(threadId, ids);
+          }
+        },
+        (effect, threadId) =>
+          Effect.mapError(
+            effect,
+            (cause) => new ResourceCleanupError({ operation: "agent-sessions", threadId, cause }),
+          ),
+      ),
       cleanupVm: Effect.fn("ResourceCleanupService.cleanupVm")(
         function* (threadId: ThreadId) {
           const thread = yield* projections.findThread(threadId);

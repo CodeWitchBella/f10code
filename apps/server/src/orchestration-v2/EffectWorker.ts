@@ -716,10 +716,12 @@ export const layerExecutor: Layer.Layer<
               yield* resourceCleanup.cleanupVm(effect.threadId);
               // A guest can store pages past its agent, so no turn names them for the cleanup below.
               const pages = yield* resourceCleanup.listHtmlRenderIds(effect.threadId);
-              if (pages.length === 0) return;
-              yield* resourceCleanup.cleanupAttachments(
-                yield* projectionStore.filterUnnamedHtmlRenderIds(effect.threadId, pages),
-              );
+              if (pages.length > 0) {
+                yield* resourceCleanup.cleanupAttachments(
+                  yield* projectionStore.filterUnnamedHtmlRenderIds(effect.threadId, pages),
+                );
+              }
+              yield* resourceCleanup.cleanupAgentSessions(effect.threadId);
             }).pipe(
               Effect.mapError(
                 (cause) =>

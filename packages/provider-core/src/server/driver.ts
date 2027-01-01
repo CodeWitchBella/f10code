@@ -5,6 +5,7 @@ import type {
   AcpRegistryOperationError,
   AcpRegistrySetProviderInput,
 } from "@t3tools/contracts/acpRegistry";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import type {
   ProviderDriverKind,
@@ -119,6 +120,14 @@ export interface ProviderInstance {
   readonly vmTextGeneration?: (
     thread: Pick<OrchestrationV2AppThread, "id" | "vmId">,
   ) => ProviderTextGeneration;
+  /**
+   * Deletes the sessions of a deleted VM thread's that this instance's agent keeps outside of that
+   * thread's VM, by the ids that the thread knows them by.
+   */
+  readonly vmDeleteSessions?: (
+    threadId: ThreadId,
+    sessionIds: ReadonlyArray<string>,
+  ) => Effect.Effect<void, AcpRegistryOperationError>;
   /** Its text generation can investigate a checkout read-only, which review guides need. */
   readonly investigatesCheckout?: boolean;
   readonly auth?: ProviderAuthController;

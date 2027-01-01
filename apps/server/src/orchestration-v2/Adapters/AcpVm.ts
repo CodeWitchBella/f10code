@@ -14,7 +14,7 @@ import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeL
 import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import type { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
-import type { AnyProviderDriver } from "@t3tools/provider-core/server/driver";
+import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -45,6 +45,8 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -567,6 +569,17 @@ const noHostAgents = AcpRegistrySupport.AcpRegistryCatalog.of({
   inspect: inspectCommand,
 });
 
+/** Without looking for the command either. */
+const commandToSpawn = (settings: AcpRegistrySettings) =>
+  Effect.succeed<AcpRegistrySupport.ResolvedAcpRegistryAgent>({
+    distribution: "local",
+    spawn: { command: settings.commandPath, args: settings.commandArgs, shell: false },
+  });
+const guestCommand = AcpRegistrySupport.AcpRegistryCatalog.of({
+  ...noHostAgents,
+  resolve: commandToSpawn,
+});
+
 /** The adapter reads attachments on the host, and looks at paths that the agent names. */
 const attachmentsOnly = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -738,6 +751,93 @@ const noTexts: ProviderTextGeneration = {
   generateReviewGuide: refuseText("generateReviewGuide"),
 };
 
+/** A folder in the login VM that no thread's project can have. */
+const OWN_FOLDER = "/tmp/t3";
+/** Instead of a thread's id, for sessions that are no thread's. */
+const OWN_SESSIONS = ThreadId.make("t3");
+
+/**
+ * What T3 Code itself asks the agent of a login VM: titles, branch names, and to delete sessions. That
+ * agent gets no MCP server, so it has no tools. One runs at a time, in the memory that is kept free.
+ */
+const makeOwnRuns = Effect.fnUntraced(function* (
+  instanceId: ProviderInstanceId,
+  settings: AcpRegistrySettings,
+  recipe: VmLoginRecipe,
+) {
+  const runtime = yield* VmRuntime;
+  const turns = yield* Semaphore.make(1);
+  const { makeAcpRegistryTextGeneration } = yield* Effect.promise(
+    () => import("@t3tools/provider-acp-registry/server/textGeneration"),
+  );
+  const { deleteAcpRegistrySession } = yield* Effect.promise(
+    () => import("@t3tools/provider-acp-registry/server/probe"),
+  );
+  const command = [settings.commandPath, ...settings.commandArgs];
+  const spawnFor = Effect.fnUntraced(function* (owner: ThreadId) {
+    yield* Effect.acquireRelease(turns.take(1), () => turns.release(1));
+    const handle = yield* runtime.loginVm(instanceId);
+    const { home, login: known } = loginHome(handle, OWN_FOLDER, command, recipe);
+    const login = {
+      ...known,
+      stopCalls: Effect.void,
+      projectInstructions: Effect.succeed(""),
+      afterPrompt: Effect.void,
+      hideToken: (line: string) => line,
+      end: Effect.void,
+    };
+    const wire = makeAcpVmWire({
+      threadId: owner,
+      run: yield* randomUuidV4,
+      login,
+      sharesGuest: () => Effect.succeed(false),
+      cwd: home.cwd,
+      files: new Map(),
+      mcpServers: Effect.succeed([]),
+    });
+    const process = yield* handle.spawnPersistent({
+      command: home.command,
+      env: home.env,
+      cwd: home.startsIn,
+    });
+    return yield* guardedHandle(process, wire, yield* keepAwake(process), login);
+  });
+  const context = yield* Effect.context<Effect.Services<ReturnType<typeof spawnFor>>>();
+  const inLoginVm =
+    (owner: ThreadId) =>
+    <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            spawnFor(owner).pipe(
+              Effect.mapError((cause) => processError("spawn", cause.message, cause)),
+              Effect.provide(Context.omit(Scope.Scope)(context)),
+            ),
+          ),
+        ),
+        Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, guestCommand),
+        // A scope of the host's would run the command itself.
+        Effect.provideService(AgentScope, AgentScope.defaultValue()),
+      );
+  const input = { instanceId, settings, environment: {} };
+  const inOwn = inLoginVm(OWN_SESSIONS);
+  const texts = yield* inOwn(makeAcpRegistryTextGeneration(input));
+  return {
+    vmTextGeneration: () => ({
+      ...noTexts,
+      generateBranchName: (request) => inOwn(texts.generateBranchName(request)),
+      generateThreadTitle: (request) => inOwn(texts.generateThreadTitle(request)),
+    }),
+    vmDeleteSessions: (threadId, sessionIds) =>
+      Effect.forEach(
+        sessionIds,
+        (sessionId) => deleteAcpRegistrySession({ ...input, cwd: OWN_FOLDER, sessionId }),
+        { discard: true },
+      ).pipe(inLoginVm(threadId)),
+  } satisfies Pick<ProviderInstance, "vmTextGeneration" | "vmDeleteSessions">;
+});
+
 /**
  * What a VM thread may count on. Nothing asked the agent before its first session, whose models and
  * commands upstream's driver has added.
@@ -791,6 +891,7 @@ export const withAcpVm = <R>(driver: AnyProviderDriver<R>): AnyProviderDriver<R 
               .pipe(closedToHost)
           );
           const { snapshot } = instance;
+          const recipe = (yield* VmLoginRecipes).get(input.instanceId);
           const inVm = (machine: ServerProvider) => snapshotInVm(machine, settings);
           // Only what is known not to start or read anything on the host: upstream can add to it.
           return {
@@ -817,6 +918,7 @@ export const withAcpVm = <R>(driver: AnyProviderDriver<R>): AnyProviderDriver<R 
               Effect.provide(ProjectionStore.layer),
             ),
             textGeneration: noTexts,
+            ...(recipe === undefined ? {} : yield* makeOwnRuns(input.instanceId, settings, recipe)),
           };
         }),
       };
