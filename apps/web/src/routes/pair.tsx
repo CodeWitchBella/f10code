@@ -40,7 +40,10 @@ function PairRouteView() {
   }
 
   if (authGateState.status === "rtc-pairing") {
-    return <RtcPairingSurface request={authGateState.request} host={authGateState.host} />;
+    const { request, host } = authGateState;
+    // Each link has its own mailbox, so another link opened in this tab starts a new form.
+    const linkKey = "fragment" in request ? request.fragment.mb : request._tag;
+    return <RtcPairingSurface key={linkKey} request={request} host={host} />;
   }
 
   return (

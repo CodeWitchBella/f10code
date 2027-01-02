@@ -178,7 +178,7 @@ The topic prefix can't change while any encrypted device is paired or a [guest l
 
 ## Troubleshooting
 
-- **"… did not answer"**, **"… didn't answer. It may be offline, or this device may have been removed."** or **"The signaling server … relayed the pairing link, but … did not answer"**: the computer is off, its signaling is not live (the status line in its Settings, or `f10 status` there, says why), the device was removed more than 30 days ago, or the pairing link expired or was already used.
+- **"… did not answer"**, **"… didn't answer. It may be offline, or this device may have been removed."** or **"The signaling server … relayed the pairing link, but … did not answer"**: the computer is off, its signaling is not live (the status line in its Settings, or `f10 status` there, says why), the device was removed more than 30 days ago, the pairing link expired or was already used, or the pairing code was mistyped.
 - **"Nothing was paired, and the pairing link or code still works"**: this device can't save the pairing, and the rest of the message says why. The desktop app needs a running, unlocked keyring, such as GNOME Keyring or KWallet. Fix it, then use the same link again before it expires.
 - **"This device was removed from …"**: the device was revoked on that computer. Pair it again with a new link, or remove the computer from this device.
 - **"Received … answers that failed verification"**: something else answered in the device's name, or the device's clock is far off. Check the time on both machines.

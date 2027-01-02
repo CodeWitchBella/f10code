@@ -67,7 +67,7 @@ configures the gateway. Stopping the task stops both.
 Then mint a link with `node apps/server/src/bin.ts pair --rtc --base-dir <home> --ttl 30m`.
 A page that its own environment serves refuses to save another environment
 until the tab is signed in. Navigate to that server's own pairing URL first, then to the
-RTC `/pair#…` link, and press Pair. `f10-gateway devices --state <state>` lists
+RTC `/pair#…` link, type the code printed with it, and press Pair. `f10-gateway devices --state <state>` lists
 the paired tab, where `<state>` is what
 `node apps/server/scripts/dev-gateway-state.ts <home>` prints (it refuses the
 installed F10's gateway).

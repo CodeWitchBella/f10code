@@ -552,6 +552,10 @@ export function AddEnvironmentDialog({
       setSavedBackendPairingCode(parsedPairingUrl.pairingCode);
       return;
     }
+    // A code belongs to one encrypted link; the next link has its own.
+    if (rtcPairingLink._tag === "NeedsCode" && value.trim() !== savedBackendHost.trim()) {
+      setSavedBackendPairingCode("");
+    }
     setSavedBackendHost(value);
   };
   const renderConnectionModeCard = (input: {

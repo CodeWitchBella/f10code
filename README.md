@@ -40,7 +40,7 @@ On Fedora, this installs the server and the `f10` command, with no Node or npm n
 sudo dnf install git passt squashfs-tools acl
 curl -fsSL https://dl.f10code.app/install.sh | sh
 f10 service install   # run it as a systemd user service
-f10 pair              # print a pairing link for the desktop app
+f10 pair              # print a pairing link and its code for the desktop app
 ```
 
 On Ubuntu 26.04+, install the apt repository's `f10code-server` package instead of the first two commands: the server starts there only with it. `apt upgrade` updates it. See [Ubuntu](./docs/user/install.md#ubuntu). F10 Code supports the latest Fedora and Ubuntu 26.04+ on Linux.
