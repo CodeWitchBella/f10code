@@ -124,11 +124,37 @@
         padding: 0 20px;
       }
       header .wrap {
-        padding-block: 9px;
+        display: flex;
+        align-items: stretch;
+        justify-content: space-between;
+      }
+      header nav {
+        display: flex;
+      }
+      header nav a {
+        padding: 11px 14px;
+        font-size: 15px;
+        text-decoration: none;
+      }
+      header nav a:last-child {
+        margin-right: -14px;
+      }
+      header nav a:hover,
+      header nav [aria-current] {
+        background: var(--black);
+        color: var(--white);
       }
       header :focus-visible,
       footer :focus-visible {
         outline-color: var(--bar-ink);
+      }
+      header :focus-visible {
+        outline-offset: -4px;
+      }
+      @media (max-width: 760px) {
+        header nav a:not(:last-child) {
+          display: none;
+        }
       }
 
       h1,
@@ -1403,6 +1429,13 @@
           />
           F10 Code
         </a>
+        <nav aria-label="Pages">
+          <a href="/interface">How it works</a>
+          <a href="/isolation" aria-current="page">Isolation</a>
+          <a href="/remote">Remote access</a>
+          <a href="/differences">vs T3 Code</a>
+          <a href="https://github.com/CodeWitchBella/f10code/tree/main">GitHub</a>
+        </nav>
       </div>
     </header>
 
