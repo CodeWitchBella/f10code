@@ -309,14 +309,20 @@ export type RtcSignalingPayload = typeof RtcSignalingPayload.Type;
 /**
  * The fragment of `https://<web app>/pair#token=..&env=..&sig=..&kem=..&nt=..&mb=..`. The link is
  * the out-of-band channel that pins the environment's keys, so no key request ever crosses ntfy.
+ * A link people copy or share leaves `token`, the one-time code, out: they type it.
  */
-export const RtcPairingLinkFragment = Schema.Struct({
-  token: TrimmedNonEmptyString,
+export const RtcCodelessPairingLinkFragment = Schema.Struct({
   env: EnvironmentId,
   sig: RtcCompressedPublicKey,
   kem: RtcCompressedPublicKey,
   nt: RtcNtfyUrl,
   mb: RtcMailboxTopic,
+});
+export type RtcCodelessPairingLinkFragment = typeof RtcCodelessPairingLinkFragment.Type;
+
+export const RtcPairingLinkFragment = Schema.Struct({
+  token: TrimmedNonEmptyString,
+  ...RtcCodelessPairingLinkFragment.fields,
 });
 export type RtcPairingLinkFragment = typeof RtcPairingLinkFragment.Type;
 

@@ -2,7 +2,12 @@ import { assert, describe, it } from "@effect/vitest";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 
-import { formatRtcPairingLink, parseRtcPairingLink } from "./pairingLink.ts";
+import {
+  formatRtcPairingLink,
+  parseRtcPairingLink,
+  splitRtcPairingLink,
+  withPairingCode,
+} from "./pairingLink.ts";
 
 const SIG = "AtmNkqRy4mfmV_xZuyfIoPWX1PMRo-P0MKpVglM4YrZji2ejZsOQktbm6Tx0sbjzQA";
 const KEM = "Aita1LjZWcvNHkoAPvuQEhGQhkpkE8A4fEiUI0TAszgxpqNnTgohzdRU70_cX8p2ag";
@@ -44,6 +49,25 @@ describe("rtc pairing link", () => {
     assert.deepStrictEqual(parseRtcPairingLink(pasted), parsed);
   });
 
+  it("splits the code from the link people share, and pairs again only with both", () => {
+    const shared = Option.getOrThrow(splitRtcPairingLink(link));
+    assert.strictEqual(shared.link, link.replace("token=23456789ABCD&", ""));
+    assert.strictEqual(shared.code, "2345-6789-ABCD");
+    const parsed = parseRtcPairingLink(shared.link);
+    assert.strictEqual(parsed._tag, "NeedsCode");
+    if (parsed._tag !== "NeedsCode") return;
+    assert.notProperty(parsed.fragment, "token");
+    for (const typed of [shared.code, " 2345 6789 abcd "]) {
+      assert.deepStrictEqual(
+        Option.getOrThrow(withPairingCode(parsed, typed)),
+        parseRtcPairingLink(link),
+      );
+    }
+    assert.isTrue(Option.isNone(withPairingCode(parsed, "2345-6789-ABC1")));
+    assert.isTrue(Option.isNone(splitRtcPairingLink(shared.link)));
+    assert.isTrue(Option.isNone(splitRtcPairingLink(guestLink)));
+  });
+
   it("never lets an RTC-looking link through as another kind of link", () => {
     const rows: ReadonlyArray<readonly [string, string]> = [
       ["https://f10.example.com/pair#token=23456789ABCD", "NotRtc"],
@@ -61,6 +85,11 @@ describe("rtc pairing link", () => {
       [link.replace(`kem=${KEM}`, `kem=${OFF_CURVE}`), "Invalid"],
       [link.replace(`sig=${SIG}`, `sig=${SIG_RAW}`), "Invalid"],
       [link.replace("token=23456789ABCD", "token=not-a-code"), "Invalid"],
+      // Only a link without the parameter asks for a code.
+      [link.replace("token=23456789ABCD", "token="), "Invalid"],
+      [`${link}&token=23456789ABCD`, "Invalid"],
+      [link.replace("token=23456789ABCD&", "").replace("/pair#", "/guest#"), "Invalid"],
+      [guestLink.replace("token=23456789ABCD&", ""), "Invalid"],
       [link.replace("https://ntfy", "http://ntfy"), "Invalid"],
       [link.replace("f10-in-", "f10-reply-"), "Invalid"],
       // A guest link never pairs as an environment, damaged or not.

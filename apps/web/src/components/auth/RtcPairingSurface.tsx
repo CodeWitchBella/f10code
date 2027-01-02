@@ -1,6 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { RtcPairingLinkFragment } from "@t3tools/contracts/rtc";
-import { ConnectionBlockedError } from "@t3tools/client-runtime/connection";
+import {
+  ConnectionBlockedError,
+  ConnectionTransientError,
+  PAIRING_CODE_HINT,
+  PAIRING_CODE_PLACEHOLDER,
+  pairingCodeProblem,
+} from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
@@ -26,6 +31,7 @@ import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
 import { HostedTrustNotice } from "./HostedTrustNotice";
 
 const isBlocked = Schema.is(ConnectionBlockedError);
+const isTransient = Schema.is(ConnectionTransientError);
 
 type Status = "confirm" | "pairing" | "paired" | "error";
 
@@ -45,10 +51,12 @@ export function RtcPairingSurface({
   const [label, setLabel] = useState(() => defaultDeviceLabel(currentClientMetadata()));
   const [status, setStatus] = useState<Status>("confirm");
   const [errorMessage, setErrorMessage] = useState("");
-  const [refused, setRefused] = useState(false);
+  const [linkMayBeUsed, setLinkMayBeUsed] = useState(false);
+  const [code, setCode] = useState("");
+  const [codeError, setCodeError] = useState<string | null>(null);
   const openApp = () => void navigate({ to: "/", replace: true });
 
-  if (request._tag !== "Valid") {
+  if (request._tag !== "Valid" && request._tag !== "NeedsCode") {
     return (
       <StandalonePage>
         <StandalonePageHeader
@@ -91,7 +99,12 @@ export function RtcPairingSurface({
     );
   }
 
+  const needsCode = request._tag === "NeedsCode";
+
   const submit = async () => {
+    const problem = needsCode ? pairingCodeProblem(code) : null;
+    setCodeError(problem === null ? null : m(problem));
+    if (problem !== null) return;
     const saved = savedEncryptedPairingLabel(savedEntries.get(request.fragment.env));
     if (
       saved !== null &&
@@ -108,7 +121,8 @@ export function RtcPairingSurface({
     setErrorMessage("");
     const trimmed = label.trim();
     const result = await pair({
-      pairingLink: formatFragment(request.fragment),
+      pairingLink: `#${new URLSearchParams({ ...request.fragment }).toString()}`,
+      ...(needsCode ? { pairingCode: code } : {}),
       ...(trimmed ? { label: trimmed } : {}),
       ...(saved === null ? {} : { replaceRtcPairing: true }),
     });
@@ -123,8 +137,12 @@ export function RtcPairingSurface({
         : gt`Pairing failed.`,
     );
     // A refusal doesn't use up the link's code. A pairing whose keys couldn't be stored did, and one
-    // that timed out or lost its connection may have.
-    setRefused(isBlocked(error) && error.failureCause !== "rtc_keys_missing");
+    // that timed out or lost its connection may have; with a typed code, no answer says so itself.
+    setLinkMayBeUsed(
+      isBlocked(error)
+        ? error.failureCause === "rtc_keys_missing"
+        : !(needsCode && isTransient(error) && error.failureCause === "rtc_no_answer"),
+    );
     setStatus("error");
   };
 
@@ -163,6 +181,43 @@ export function RtcPairingSurface({
 
       {status === "confirm" || status === "error" ? (
         <div className="mt-5 space-y-2">
+          {needsCode ? (
+            <div className="space-y-2 pb-3">
+              <label className="text-sm font-medium" htmlFor="rtc-pairing-code">
+                <T>Pairing code</T>
+              </label>
+              <Input
+                id="rtc-pairing-code"
+                aria-describedby="rtc-pairing-code-help"
+                aria-invalid={codeError !== null}
+                autoComplete="off"
+                autoFocus
+                data-broadcast-field
+                nativeInput
+                onChange={(event) => {
+                  setCode(event.currentTarget.value);
+                  setCodeError(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                  event.preventDefault();
+                  void submit();
+                }}
+                placeholder={PAIRING_CODE_PLACEHOLDER}
+                spellCheck={false}
+                value={code}
+              />
+              <p
+                id="rtc-pairing-code-help"
+                role={codeError === null ? undefined : "alert"}
+                className={
+                  codeError === null ? "text-xs text-muted-foreground" : "text-xs text-destructive"
+                }
+              >
+                {codeError ?? m(PAIRING_CODE_HINT)}
+              </p>
+            </div>
+          ) : null}
           <label className="text-sm font-medium" htmlFor="rtc-pairing-label">
             <T>This device's name</T>
           </label>
@@ -185,14 +240,14 @@ export function RtcPairingSurface({
         <Alert variant="error" className="mt-5">
           <AlertDescription>
             {errorMessage}
-            {refused ? null : (
+            {linkMayBeUsed ? (
               <>
                 {" "}
                 <T>
                   If the environment already accepted this link, ask for a new one before retrying.
                 </T>
               </>
-            )}
+            ) : null}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -221,8 +276,4 @@ export function RtcPairingSurface({
       </div>
     </StandalonePage>
   );
-}
-
-function formatFragment(fragment: RtcPairingLinkFragment) {
-  return `#${new URLSearchParams({ ...fragment }).toString()}`;
 }

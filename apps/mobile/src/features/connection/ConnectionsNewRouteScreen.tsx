@@ -5,6 +5,9 @@ import {
   DIRECT_CONNECTIONS,
   isRetiredRoute,
   GUEST_LINK_REFUSAL,
+  PAIRING_CODE_HINT,
+  PAIRING_CODE_PLACEHOLDER,
+  pairingCodeProblem,
 } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { CLI_COMMAND } from "@t3tools/shared/distribution";
@@ -165,6 +168,8 @@ function PairingForm({
     readonly from: "scan" | "paste" | "opened";
   } | null>(null);
   const encrypted = encryptedLink === null ? null : parseRtcPairingLink(encryptedLink.link);
+  const pairable =
+    encrypted?._tag === "Valid" || encrypted?._tag === "NeedsCode" ? encrypted : null;
   const [deviceName, setDeviceName] = useState(() => Device.modelName?.trim() ?? "");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(() =>
@@ -209,7 +214,7 @@ function PairingForm({
       ? m(ENCRYPTED_PAIRING_LINK_SCAN_ONLY)
       : null) ??
     autoConnect.error ??
-    (encrypted === null || encrypted._tag === "Valid"
+    (encrypted === null || pairable !== null
       ? null
       : m(encrypted._tag === "Guest" ? GUEST_LINK_REFUSAL : INVALID_ENCRYPTED_PAIRING_LINK));
   const openedLinkNotice = openedLinkUnused
@@ -251,7 +256,10 @@ function PairingForm({
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
   const connectDisabled =
-    connecting || (encrypted === null ? hostInput.trim().length === 0 : encrypted._tag !== "Valid");
+    connecting ||
+    (encrypted === null
+      ? hostInput.trim().length === 0
+      : pairable === null || (pairable._tag === "NeedsCode" && codeInput.trim().length === 0));
 
   const clearError = () => {
     setSubmitError(null);
@@ -278,6 +286,7 @@ function PairingForm({
 
   const clearEncryptedLink = () => {
     setEncryptedLink(null);
+    setCodeInput("");
     clearError();
   };
 
@@ -383,11 +392,15 @@ function PairingForm({
     setIsSubmitting(true);
   };
 
-  const pairEncrypted = async (link: string, pasted: boolean, replaceRtcPairing: boolean) => {
+  const pairEncrypted = async (
+    link: { readonly pairingLink: string; readonly pairingCode?: string },
+    codeInClipboard: boolean,
+    replaceRtcPairing: boolean,
+  ) => {
     start();
     const label = deviceName.trim();
     const outcome = await pairEnvironmentEncrypted({
-      pairingLink: link,
+      ...link,
       ...(label ? { label } : {}),
       ...(routeFor === undefined ? {} : { expectedEnvironmentId: routeFor }),
       ...(replaceRtcPairing ? { replaceRtcPairing } : {}),
@@ -406,7 +419,7 @@ function PairingForm({
     // The clipboard held this link moments ago, and its one-time code may now be spent: don't
     // leave it for other apps, unless something else was copied since. Never read it back,
     // which iOS asks the user to allow.
-    if (pasted && !clipboardChangedRef.current) {
+    if (codeInClipboard && !clipboardChangedRef.current) {
       clipboardChangedRef.current = true;
       void Clipboard.setStringAsync("").catch(() => false);
     }
@@ -417,18 +430,29 @@ function PairingForm({
     // A second dialog would cancel the first, and with it the hold on links opened meanwhile.
     if (confirming) return;
     if (encryptedLink !== null) {
-      if (encrypted?._tag !== "Valid") return;
-      const saved = catalog.entries.get(encrypted.fragment.env);
+      if (pairable === null) return;
+      const needsCode = pairable._tag === "NeedsCode";
+      const codeProblem = needsCode ? pairingCodeProblem(codeInput) : null;
+      if (codeProblem !== null) {
+        clearError();
+        setSubmitError(m(codeProblem));
+        return;
+      }
+      const link = {
+        pairingLink: encryptedLink.link,
+        ...(needsCode ? { pairingCode: codeInput } : {}),
+      };
+      const saved = catalog.entries.get(pairable.fragment.env);
       const replacing = encryptedPairingLabel(saved);
-      const pasted = encryptedLink.from === "paste";
+      const codeInClipboard = encryptedLink.from === "paste" && !needsCode;
       const opened = encryptedLink.from === "opened";
       // Pair again is the confirmation: the user asked to replace the pairing it removed. But
       // anyone can open a link here that claims to be for a saved environment, so those always ask.
       if (opened || (replacing !== null && pairAgain === null)) {
-        const environment = saved?.target.label ?? shortEnvironmentId(encrypted.fragment.env);
+        const environment = saved?.target.label ?? shortEnvironmentId(pairable.fragment.env);
         const replacesDirect =
           saved !== undefined &&
-          encrypted.fragment.env === routeFor &&
+          pairable.fragment.env === routeFor &&
           connectionRoutes(saved).some((route) => isRetiredRoute(route));
         const message = [
           gt`This pairing link was opened from outside the app. Continue only if it's from your own computer or from someone you trust: the app can't check who made it.`,
@@ -452,12 +476,12 @@ function PairingForm({
           onCancel: () => setConfirming(false),
           onConfirm: () => {
             setConfirming(false);
-            void pairEncrypted(encryptedLink.link, pasted, replacing !== null);
+            void pairEncrypted(link, codeInClipboard, replacing !== null);
           },
         });
         return;
       }
-      await pairEncrypted(encryptedLink.link, pasted, replacing !== null);
+      await pairEncrypted(link, codeInClipboard, replacing !== null);
       return;
     }
     if (linkOnly) {
@@ -551,9 +575,22 @@ function PairingForm({
               {encryptedLink !== null ? (
                 <>
                   <EncryptedLinkRow
-                    environmentId={encrypted?._tag === "Valid" ? encrypted.fragment.env : null}
+                    environmentId={pairable?.fragment.env ?? null}
                     onClear={clearEncryptedLink}
                   />
+                  {pairable?._tag === "NeedsCode" ? (
+                    <>
+                      <View className="ml-4 border-t border-border-subtle" />
+                      <PairingInputRow
+                        label={gt({ context: "pairing code field" })`Code`}
+                        placeholder={PAIRING_CODE_PLACEHOLDER}
+                        returnKeyType="next"
+                        value={codeInput}
+                        editable={!connecting}
+                        onChangeText={handleCodeChange}
+                      />
+                    </>
+                  ) : null}
                   <View className="ml-4 border-t border-border-subtle" />
                   <PairingInputRow
                     label={gt({ context: "this device's name, shown to the environment" })`Name`}
@@ -608,9 +645,10 @@ function PairingForm({
               )}
             >
               {problem ??
-                (encrypted?._tag === "Valid"
-                  ? gt`Signaling goes through ${{ host: new URL(encrypted.fragment.nt).host }}, which can't read the connection. Not available over it yet: device streams and MCP apps.`
-                  : hint)}
+                (pairable?._tag === "NeedsCode" ? `${m(PAIRING_CODE_HINT)}\n\n` : "") +
+                  (pairable !== null
+                    ? gt`Signaling goes through ${{ host: new URL(pairable.fragment.nt).host }}, which can't read the connection. Not available over it yet: device streams and MCP apps.`
+                    : hint)}
             </Text>
           </View>
         </View>

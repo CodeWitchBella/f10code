@@ -13,7 +13,7 @@ import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as HttpClient from "effect/http/HttpClient";
 
-import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
+import { parseRtcPairingLink, withPairingCode } from "@t3tools/shared/rtc/pairingLink";
 import type { RtcKeys } from "@t3tools/shared/rtc/protocol";
 import {
   appendClientAnalyticsParams,
@@ -60,6 +60,7 @@ import {
 import { DirectConnections } from "./directConnections.ts";
 import { directPairingOffError } from "./errors.ts";
 import { GUEST_LINK_REFUSAL } from "./guestLink.ts";
+import { pairingCodeProblem } from "./pairingCode.ts";
 import { connectionRoutes, routeEntry, routeSshTarget } from "./routes.ts";
 
 export interface PairingConnectionInput {
@@ -72,6 +73,8 @@ export interface PairingConnectionInput {
 export interface RtcPairingInput {
   /** A pasted link, a `/pair` URL, or its bare fragment. */
   readonly pairingLink: string;
+  /** What the person typed, for a link without its code. A link with one ignores it. */
+  readonly pairingCode?: string;
   /** This device's name in the environment's Sharing & access list. */
   readonly label?: string;
   /**
@@ -276,7 +279,17 @@ const registerPairingConnection = Effect.fn(
 const registerRtcPairingConnection = Effect.fn(
   "clientRuntime.connection.onboarding.registerRtcPairing",
 )(function* (input: RtcPairingInput) {
-  const parsed = parseRtcPairingLink(input.pairingLink);
+  const link = parseRtcPairingLink(input.pairingLink);
+  const codeTyped = link._tag === "NeedsCode";
+  const typedCode = input.pairingCode ?? "";
+  const codeProblem = codeTyped ? pairingCodeProblem(typedCode) : null;
+  if (codeProblem !== null) {
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      ...translatableDetail(codeProblem),
+    });
+  }
+  const parsed = codeTyped ? Option.getOrElse(withPairingCode(link, typedCode), () => link) : link;
   if (parsed._tag !== "Valid") {
     return yield* new ConnectionBlockedError({
       reason: "configuration",
@@ -300,7 +313,7 @@ const registerRtcPairingConnection = Effect.fn(
   // environment is named only when this device saved it before, never from the link.
   const host = new URL(fragment.nt).host;
   const dialFailure = (error: RtcDialError) =>
-    rtcDialConnectionError(error, host, saved?.target.label);
+    rtcDialConnectionError(error, host, saved?.target.label, codeTyped);
 
   if (input.expectedEnvironmentId !== undefined && environmentId !== input.expectedEnvironmentId) {
     return yield* new ConnectionBlockedError({

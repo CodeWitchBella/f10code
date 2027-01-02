@@ -12,6 +12,8 @@ import {
   connectionRouteId,
   connectionRoutes,
   isRetiredRoute,
+  PAIRING_CODE_HINT,
+  PAIRING_CODE_PLACEHOLDER,
   routeSshTarget,
 } from "@t3tools/client-runtime/connection";
 import {
@@ -210,8 +212,8 @@ export function AddEnvironmentDialog({
     onOpenChange(nextOpen);
   };
   const pairWithLink = async (
-    link: Extract<typeof rtcPairingLink, { _tag: "Valid" }>,
-    pairingLink: string,
+    link: Extract<typeof rtcPairingLink, { _tag: "Valid" | "NeedsCode" }>,
+    pairingInput: { readonly pairingLink: string; readonly pairingCode?: string },
     expected: Pick<EnvironmentPresentation, "environmentId"> | null,
     sshTarget?: DesktopSshEnvironmentTarget,
   ) => {
@@ -232,7 +234,7 @@ export function AddEnvironmentDialog({
     }
     const label = deviceLabel.trim();
     const result = await connectRtcPairing({
-      pairingLink,
+      ...pairingInput,
       ...(sshTarget === undefined ? {} : { sshTarget }),
       ...(label ? { label } : {}),
       ...(expected ? { expectedEnvironmentId: expected.environmentId } : {}),
@@ -326,7 +328,7 @@ export function AddEnvironmentDialog({
       setIsAddingSavedBackend(false);
       return;
     }
-    const paired = await pairWithLink(link, answer.pairingLink, expected, target);
+    const paired = await pairWithLink(link, { pairingLink: answer.pairingLink }, expected, target);
     setIsAddingSavedBackend(false);
     if (paired === null || !current()) return;
     if (paired.result._tag === "Failure") {
@@ -397,8 +399,17 @@ export function AddEnvironmentDialog({
     const expectedEnvironment = expected ? { expectedEnvironmentId: expected.environmentId } : {};
     const paired =
       remotePairingInput.kind === "rtc"
-        ? rtcPairingLink._tag === "Valid"
-          ? await pairWithLink(rtcPairingLink, remotePairingInput.pairingLink, expected)
+        ? rtcPairingLink._tag === "Valid" || rtcPairingLink._tag === "NeedsCode"
+          ? await pairWithLink(
+              rtcPairingLink,
+              {
+                pairingLink: remotePairingInput.pairingLink,
+                ...(remotePairingInput.pairingCode === undefined
+                  ? {}
+                  : { pairingCode: remotePairingInput.pairingCode }),
+              },
+              expected,
+            )
           : null
         : {
             result: await connectPairing({
@@ -678,7 +689,29 @@ export function AddEnvironmentDialog({
           </label>
         ) : null}
       </div>
-      {rtcPairingLink._tag === "Valid" ? (
+      {rtcPairingLink._tag === "NeedsCode" ? (
+        <label className="block">
+          <span className="mb-1.5 block text-xs font-medium text-foreground">
+            <T>Pairing code</T>
+          </span>
+          <Input
+            data-broadcast-field
+            value={savedBackendPairingCode}
+            onChange={(event) => setSavedBackendPairingCode(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              void handleAddSavedBackend();
+            }}
+            placeholder={PAIRING_CODE_PLACEHOLDER}
+            autoComplete="off"
+            disabled={isAddingSavedBackend}
+            spellCheck={false}
+          />
+          <span className="mt-1 block text-2xs text-muted-foreground">{m(PAIRING_CODE_HINT)}</span>
+        </label>
+      ) : null}
+      {rtcPairingLink._tag === "Valid" || rtcPairingLink._tag === "NeedsCode" ? (
         renderRtcPairingFields(new URL(rtcPairingLink.fragment.nt).host)
       ) : rtcPairingLink._tag !== "NotRtc" ? (
         <p className="text-xs text-destructive">{m(rtcPairingLinkRefusal(rtcPairingLink))}</p>

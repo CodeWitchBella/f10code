@@ -10,8 +10,10 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { RTC_DEVICE_LABEL_MAX_LENGTH, withoutHiddenCharacters } from "@t3tools/contracts/rtc";
 import { RtcAuthRequestError } from "@t3tools/contracts/rtcAuth";
+import { splitRtcPairingLink, type SplitRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 import * as Clipboard from "expo-clipboard";
 import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRef, useState } from "react";
@@ -122,10 +124,12 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
     readonly id: string;
     /** The device list when the link was made; a later one without the link means it no longer works. */
     readonly before: typeof access.data | undefined;
+    /** With its code, so only for the QR code: what is copied, shared or shown comes from `text`. */
     readonly url: string;
+    readonly text: SplitRtcPairingLink | null;
     readonly expiresAt: DateTime.Utc;
   } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"link" | "code" | null>(null);
 
   async function run(
     key: string,
@@ -167,9 +171,10 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
             input: label.length > 0 ? { label } : {},
           });
           if (AsyncResult.isSuccess(result)) {
-            setCopied(false);
+            setCopied(null);
             const { pairingLinkId, url, expiresAt } = result.value;
-            setCreated({ id: pairingLinkId, before: undefined, url, expiresAt });
+            const text = Option.getOrNull(splitRtcPairingLink(url));
+            setCreated({ id: pairingLinkId, before: undefined, url, text, expiresAt });
             // The list can be older than the link, so only one asked for now says it is gone.
             access.refresh();
           }
@@ -316,38 +321,43 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
               />
               {created ? (
                 <>
-                  <View className="items-center px-4 pt-4">
+                  <View className="items-center gap-2 px-4 pt-4">
                     <QrCodeImage
                       value={created.url}
                       size={240}
                       accessibilityLabel={gt`Pairing link. Scan to open on another device`}
                     />
-                  </View>
-                  <View className="gap-1 p-4">
-                    <Text selectable className="text-sm text-foreground" numberOfLines={3}>
-                      {created.url}
-                    </Text>
-                    <Text className="text-xs text-foreground-muted">
-                      <T>
-                        Open it on the new device, or paste it there under Add environment. It
-                        expires <Var>{formatTime(created.expiresAt)}</Var>.
-                      </T>
+                    <Text className="text-center text-xs text-foreground-muted">
+                      <T>The QR code includes the pairing code, so don't share a picture of it.</T>
                     </Text>
                   </View>
-                  <SettingsActionRow
-                    icon="doc.on.doc"
-                    label={copied ? gt`Copied` : gt`Copy link`}
-                    onPress={() =>
-                      void Clipboard.setStringAsync(created.url).then(() => setCopied(true))
-                    }
-                  />
-                  <SettingsActionRow
-                    icon="square.and.arrow.up"
-                    label={gt`Share link`}
-                    onPress={() =>
-                      void Share.share({ message: created.url }).catch(() => undefined)
-                    }
-                  />
+                  {created.text === null ? null : (
+                    <View className="gap-2 p-4">
+                      <Text className="text-xs text-foreground-muted">
+                        <T>Or open this link there and type the code:</T>
+                      </Text>
+                      <Text selectable className="text-sm text-foreground" numberOfLines={3}>
+                        {created.text.link}
+                      </Text>
+                      <Text
+                        selectable
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        className="text-center font-mono text-2xl tracking-widest text-foreground"
+                      >
+                        {created.text.code}
+                      </Text>
+                      <Text className="text-xs text-foreground-muted">
+                        <T>
+                          Don't send the two together: whoever has both can pair. The link expires{" "}
+                          <Var>{formatTime(created.expiresAt)}</Var>.
+                        </T>
+                      </Text>
+                    </View>
+                  )}
+                  {created.text === null ? null : (
+                    <PairingLinkActions text={created.text} copied={copied} onCopied={setCopied} />
+                  )}
                 </>
               ) : null}
             </SettingsSection>
@@ -412,5 +422,36 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
         )}
       </ScreenScrollView>
     </SettingsScreen>
+  );
+}
+
+function PairingLinkActions({
+  text,
+  copied,
+  onCopied,
+}: {
+  readonly text: SplitRtcPairingLink;
+  readonly copied: "link" | "code" | null;
+  readonly onCopied: (copied: "link" | "code") => void;
+}) {
+  const gt = useGT();
+  return (
+    <>
+      <SettingsActionRow
+        icon="doc.on.doc"
+        label={copied === "link" ? gt`Copied` : gt`Copy link`}
+        onPress={() => void Clipboard.setStringAsync(text.link).then(() => onCopied("link"))}
+      />
+      <SettingsActionRow
+        icon="doc.on.doc"
+        label={copied === "code" ? gt`Copied` : gt({ context: "pairing code" })`Copy code`}
+        onPress={() => void Clipboard.setStringAsync(text.code).then(() => onCopied("code"))}
+      />
+      <SettingsActionRow
+        icon="square.and.arrow.up"
+        label={gt`Share link`}
+        onPress={() => void Share.share({ message: text.link }).catch(() => undefined)}
+      />
+    </>
   );
 }

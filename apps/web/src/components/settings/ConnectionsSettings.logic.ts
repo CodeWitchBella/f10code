@@ -1,4 +1,4 @@
-import { GUEST_LINK_REFUSAL } from "@t3tools/client-runtime/connection";
+import { GUEST_LINK_REFUSAL, pairingCodeProblem } from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, msg } from "gt-react";
@@ -232,8 +232,8 @@ export const rtcPairingLinkRefusal = (link: { readonly _tag: "Invalid" | "Guest"
 
 export type RemotePairingFields =
   | { readonly kind: "bearer"; readonly host: string; readonly pairingCode: string }
-  /** The whole link, fragment included: the code, key hash and mailbox all live there. */
-  | { readonly kind: "rtc"; readonly pairingLink: string };
+  /** The whole link, fragment included: its keys and mailbox live there, and maybe its code. */
+  | { readonly kind: "rtc"; readonly pairingLink: string; readonly pairingCode?: string };
 
 export function parseRemotePairingFields(
   input: {
@@ -243,10 +243,13 @@ export function parseRemotePairingFields(
   resolve: MessageResolver = mSource,
 ): RemotePairingFields {
   const rtc = parseRtcPairingLink(input.host.trim());
-  if (rtc._tag === "Valid") {
+  if (rtc._tag === "Valid" || rtc._tag === "NeedsCode") {
     const refusal = hostedNtfyRefusal(rtc.fragment.nt);
     if (refusal !== null) throw new Error(resolve(refusal));
-    return { kind: "rtc", pairingLink: input.host.trim() };
+    if (rtc._tag === "Valid") return { kind: "rtc", pairingLink: input.host.trim() };
+    const problem = pairingCodeProblem(input.pairingCode);
+    if (problem !== null) throw new Error(resolve(problem));
+    return { kind: "rtc", pairingLink: input.host.trim(), pairingCode: input.pairingCode };
   }
   if (rtc._tag !== "NotRtc") throw new Error(resolve(rtcPairingLinkRefusal(rtc)));
   if (DIRECT_PAIRING_REFUSAL !== null) throw new Error(resolve(DIRECT_PAIRING_REFUSAL));

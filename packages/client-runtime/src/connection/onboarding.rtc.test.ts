@@ -2,7 +2,11 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
 import type { RtcPairOffer } from "@t3tools/contracts/rtc";
 import { describe, expect, it } from "@effect/vitest";
-import { formatRtcPairingLink, parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
+import {
+  formatRtcPairingLink,
+  parseRtcPairingLink,
+  splitRtcPairingLink,
+} from "@t3tools/shared/rtc/pairingLink";
 import {
   compressPublicKey,
   decodeFrameBody,
@@ -284,6 +288,9 @@ describe("connection onboarding", () => {
         }),
       );
       expect(parseRtcPairingLink(pairingLink)._tag).toBe("Valid");
+      const { link: codelessLink, code: groupedCode } = Option.getOrThrow(
+        splitRtcPairingLink(pairingLink),
+      );
       const savedRtcPins = Effect.map(SubscriptionRef.get(registry.entries), (entries) =>
         connectionRoutes(entries.get(PAIRED_ENVIRONMENT_ID)!).flatMap((route) =>
           Option.isSome(route.profile) && route.profile.value._tag === "RtcConnectionProfile"
@@ -295,6 +302,19 @@ describe("connection onboarding", () => {
       // Not confirmed: refused before anything reaches ntfy.
       const unconfirmed = yield* Effect.flip(onboarding.registerRtcPairing({ pairingLink }));
       expect(unconfirmed._tag).toBe("ConnectionBlockedError");
+      expect(requests).toBe(0);
+
+      // Nor does a link whose code is missing or malformed.
+      for (const pairingCode of [undefined, "", "ABCD-EFGH"]) {
+        const refused = yield* Effect.flip(
+          onboarding.registerRtcPairing({
+            pairingLink: codelessLink,
+            replaceRtcPairing: true,
+            ...(pairingCode === undefined ? {} : { pairingCode }),
+          }),
+        );
+        expect(refused._tag).toBe("ConnectionBlockedError");
+      }
       expect(requests).toBe(0);
 
       // Neither does a device that couldn't save the pairing: the link stays unused.
@@ -317,7 +337,11 @@ describe("connection onboarding", () => {
       expect(Option.getOrThrow(yield* keyStore.get(connectionId)).kid).toBe(oldClient.kid);
 
       state.refuse = false;
-      yield* onboarding.registerRtcPairing({ pairingLink, replaceRtcPairing: true });
+      yield* onboarding.registerRtcPairing({
+        pairingLink: codelessLink,
+        pairingCode: groupedCode.toLowerCase(),
+        replaceRtcPairing: true,
+      });
       const [pins] = yield* savedRtcPins;
       const keys = Option.getOrThrow(yield* keyStore.get(connectionId));
       expect(pins).toEqual({

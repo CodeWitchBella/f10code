@@ -1,7 +1,7 @@
 {
   "pair": {
     "pairingLinkId": "lnk_7f3c2a",
-    "url": "https://app.example/#f10pair=v1.AAAA",
+    "url": "https://app.example/pair#token=23456789ABCD&env=6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f&sig=AtmNkqRy4mfmV_xZuyfIoPWX1PMRo-P0MKpVglM4YrZji2ejZsOQktbm6Tx0sbjzQA&kem=Aita1LjZWcvNHkoAPvuQEhGQhkpkE8A4fEiUI0TAszgxpqNnTgohzdRU70_cX8p2ag&nt=https://ntfy.example.com&mb=f10-in-abcdEFGH1234-R_wg58fhOhP7_iJjkdXT6g",
     "expiresAt": "2026-12-19T12:30:00Z"
   },
   "status": {

@@ -28,7 +28,8 @@ export const connectRtcPairing = createRuntimeCommand(connectionAtomRuntime, {
   scheduler: onboardingScheduler,
   concurrency: {
     mode: "singleFlight",
-    key: (input: ConnectionOnboarding.RtcPairingInput) => input.pairingLink,
+    key: (input: ConnectionOnboarding.RtcPairingInput) =>
+      JSON.stringify([input.pairingLink, input.pairingCode ?? null]),
   },
   execute: (input: ConnectionOnboarding.RtcPairingInput) =>
     ConnectionOnboarding.ConnectionOnboarding.pipe(

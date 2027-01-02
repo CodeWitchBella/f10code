@@ -77,11 +77,14 @@ function refusalError(error: RtcDialError, host: string): ConnectionBlockedError
 /**
  * What a failed RTC dial means for the connection, in the terms the UI already presents.
  * `environment` names the environment a pairing link is for, when this device already knows it.
+ * `codeTyped`: someone typed the pairing code. The environment never answers a wrong one, so no
+ * answer may mean a typo.
  */
 export function rtcDialConnectionError(
   error: RtcDialError,
   host: string,
   environment?: string,
+  codeTyped = false,
 ): ConnectionAttemptError {
   switch (error.reason) {
     case "signaling_unavailable":
@@ -112,9 +115,15 @@ export function rtcDialConnectionError(
         ...translatableDetail(
           error.stage !== "pairing"
             ? msg`${{ host }} didn't answer. It may be offline, or this device may have been removed.`
-            : environment === undefined
-              ? msg`The signaling server ${{ host }} relayed the pairing link, but the environment did not answer. The link may have expired or been used.`
-              : msg`The signaling server ${{ host }} relayed the pairing link, but ${{ environment }} did not answer. The link may have expired or been used.`,
+            : codeTyped
+              ? environment === undefined
+                ? msg(
+                    "The environment did not answer. The code may be wrong: check it and try again. If it's right, the link may have expired or been used.",
+                  )
+                : msg`${{ environment }} did not answer. The code may be wrong: check it and try again. If it's right, the link may have expired or been used.`
+              : environment === undefined
+                ? msg`The signaling server ${{ host }} relayed the pairing link, but the environment did not answer. The link may have expired or been used.`
+                : msg`The signaling server ${{ host }} relayed the pairing link, but ${{ environment }} did not answer. The link may have expired or been used.`,
         ),
         hop: "server",
         failureCause: "rtc_no_answer",

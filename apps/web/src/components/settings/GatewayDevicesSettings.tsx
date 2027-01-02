@@ -6,7 +6,7 @@ import type { AuthEnvironmentScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useAtom } from "@effect/atom-react";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
-import { CheckIcon, CopyIcon, PencilIcon, PlusIcon, QrCodeIcon } from "lucide-react";
+import { PencilIcon, PlusIcon, QrCodeIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -15,7 +15,6 @@ import type {
   AccessPairingLink,
 } from "@t3tools/client-runtime/environment-access";
 import { useClientSettings } from "~/hooks/useSettings";
-import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useNowSecond } from "~/hooks/useNowSecond";
 import { authEnvironment } from "~/state/auth";
 import { requestedGatewayPairingAtom } from "~/state/gatewayPairing";
@@ -33,7 +32,6 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { QRCodeSvg } from "../ui/qr-code";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
@@ -44,6 +42,7 @@ import {
   revokeOthersLocksOutDesktop,
 } from "./RtcRemoteAccessSettings.logic";
 import { type CreatedGatewayPairingLink, RtcPairDeviceDialog } from "./RtcRemoteAccessSettings";
+import { PairingLinkShare } from "./PairingLinkShare";
 import { SettingsSection } from "./settingsLayout";
 
 const DEVICE_LABEL_MAX = 80;
@@ -162,16 +161,6 @@ function GatewayPairingLinkRow({
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const [shareOpen, setShareOpen] = useState(false);
   const panelId = useId();
-  const { copyToClipboard, isCopied } = useCopyToClipboard({
-    onError: (error) =>
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: gt`Could not copy pairing URL`,
-          description: error.message,
-        }),
-      ),
-  });
   // An expired link is gone from the gateway's next snapshot; hide it until then.
   if (new Date(link.expiresAt).getTime() <= nowMs) return null;
   return (
@@ -226,36 +215,12 @@ function GatewayPairingLinkRow({
         </div>
       </div>
       {shareOpen && url !== undefined ? (
-        <div
-          id={panelId}
-          className="mt-3 flex flex-col gap-4 border-t border-border/50 pt-3 sm:flex-row sm:items-start sm:justify-between"
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-2 self-start rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5">
-            <code
-              data-broadcast-private
-              className="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground"
-            >
-              {url}
-            </code>
-            <Button
-              size="xs"
-              variant="ghost"
-              className="shrink-0"
-              onClick={() => copyToClipboard(url, undefined)}
-            >
-              {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-              {isCopied ? gt`Copied` : gt`Copy link`}
-            </Button>
-          </div>
-          <div className="w-fit shrink-0 self-center rounded-xl bg-white p-3 sm:self-start">
-            <QRCodeSvg
-              value={url}
-              size={168}
-              level="L"
-              marginSize={1}
-              title={gt`Pairing link. Scan to open on another device`}
-            />
-          </div>
+        <div id={panelId} className="mt-3 border-t border-border/50 pt-3">
+          <PairingLinkShare
+            url={url}
+            qrSize={168}
+            className="sm:flex-row-reverse sm:items-start sm:justify-between"
+          />
         </div>
       ) : null}
     </div>

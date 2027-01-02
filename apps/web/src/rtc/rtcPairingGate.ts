@@ -1,8 +1,17 @@
-import type { RtcPairingLinkFragment } from "@t3tools/contracts/rtc";
-import { parseRtcPairingLink, RTC_PAIRING_LINK_PARAMS } from "@t3tools/shared/rtc/pairingLink";
+import type {
+  RtcCodelessPairingLinkFragment,
+  RtcPairingLinkFragment,
+} from "@t3tools/contracts/rtc";
+import {
+  parseRtcPairingLink,
+  RTC_PAIRING_LINK_PARAMS,
+  type RtcPairingLinkParse,
+} from "@t3tools/shared/rtc/pairingLink";
 
 export type RtcPairingRequest =
   | { readonly _tag: "Valid"; readonly fragment: RtcPairingLinkFragment }
+  /** The person types the code on the page. */
+  | { readonly _tag: "NeedsCode"; readonly fragment: RtcCodelessPairingLinkFragment }
   /** Looked like an RTC link but wasn't one: refused, never retried as cookie pairing. */
   | { readonly _tag: "Invalid" }
   /** A guest link, which opens at /guest and never pairs an environment. */
@@ -12,6 +21,19 @@ export type RtcPairingRequest =
 export type RtcPairingHost = "static" | "signed-in" | "signed-out";
 
 const LINK_PARAMS = ["token", ...RTC_PAIRING_LINK_PARAMS] as const;
+
+const toRequest = (
+  parsed: Exclude<RtcPairingLinkParse, { readonly _tag: "NotRtc" }>,
+): RtcPairingRequest => {
+  switch (parsed._tag) {
+    case "Valid":
+      return { _tag: "Valid", fragment: parsed.fragment };
+    case "NeedsCode":
+      return { _tag: "NeedsCode", fragment: parsed.fragment };
+    default:
+      return { _tag: parsed._tag };
+  }
+};
 
 // Survives the route reloads the stripped URL and the redirect to /pair cause.
 let pending: RtcPairingRequest | null = null;
@@ -35,8 +57,7 @@ export function takeRtcPairingRequest(
   stripped.hash = "";
   for (const param of LINK_PARAMS) stripped.searchParams.delete(param);
   history.replaceState(history.state, "", stripped.toString());
-  pending =
-    parsed._tag === "Valid" ? { _tag: "Valid", fragment: parsed.fragment } : { _tag: parsed._tag };
+  pending = toRequest(parsed);
   return pending;
 }
 

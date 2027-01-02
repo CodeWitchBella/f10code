@@ -88,6 +88,23 @@ describe("RTC pairing links", () => {
     });
   });
 
+  it("needs a well-formed code for a link without one", () => {
+    const codeless = link.replace("token=23456789ABCD&", "");
+    expect(parsePairingUrlFields(codeless)).toBeNull();
+    for (const pairingCode of ["", "2345-6789", "2345-6789-ABC1"]) {
+      expect(() => parseRemotePairingFields({ host: codeless, pairingCode })).toThrow();
+    }
+    expect(parseRemotePairingFields({ host: codeless, pairingCode: "2345-6789-abcd" })).toEqual({
+      kind: "rtc",
+      pairingLink: codeless,
+      pairingCode: "2345-6789-abcd",
+    });
+    __resetRtcPairingRequestForTests();
+    const history = { state: null, replaceState: () => {} };
+    expect(takeRtcPairingRequest("/pair", history, codeless)?._tag).toBe("NeedsCode");
+    __resetRtcPairingRequestForTests();
+  });
+
   it("refuses a damaged RTC link instead of sending its code to the link's host", () => {
     expect(parsePairingUrlFields(damaged)).toBeNull();
     expect(() => parseRemotePairingFields({ host: damaged, pairingCode: "" })).toThrow();

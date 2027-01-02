@@ -147,6 +147,19 @@ pub fn format_link(web_app_url: &str, fragment: &LinkFragment) -> Option<String>
     Some(format!("{base}{page}#{query}"))
 }
 
+/// A full pairing link as the link without its code, and the code as `XXXX-XXXX-XXXX`: what people
+/// see, so that a leaked link can't pair. `splitRtcPairingLink` does the same for the apps.
+pub fn split_code(url: &str) -> Option<(String, String)> {
+    let (base, fragment) = url.split_once('#')?;
+    let (tokens, rest): (Vec<&str>, Vec<&str>) = fragment
+        .split('&')
+        .partition(|field| field.starts_with("token="));
+    let [token] = tokens[..] else { return None };
+    let code = canonical_code(token.strip_prefix("token=")?)?;
+    let code = format!("{}-{}-{}", &code[..4], &code[4..8], &code[8..]);
+    Some((format!("{base}#{}", rest.join("&")), code))
+}
+
 fn is_dns_label(label: &str) -> bool {
     let bytes = label.as_bytes();
     (1..=63).contains(&bytes.len())
@@ -394,6 +407,23 @@ mod tests {
         );
         assert_eq!(canonical_code("23456789ABC1"), None);
         assert_eq!(canonical_code("23456789ABCDE"), None);
+    }
+
+    #[test]
+    fn splits_the_code_from_the_link() {
+        let (link, code) =
+            split_code("https://f10.example/pair#token=23456789ABCD&env=e&mb=m").unwrap();
+        assert_eq!(link, "https://f10.example/pair#env=e&mb=m");
+        assert_eq!(code, "2345-6789-ABCD");
+        assert_eq!(canonical_code(&code).as_deref(), Some("23456789ABCD"));
+        for bad in [
+            "#env=e",
+            "#token=short&env=e",
+            "#token=23456789ABCD&token=23456789ABCD",
+            "",
+        ] {
+            assert_eq!(split_code(&format!("https://f10.example/pair{bad}")), None);
+        }
     }
 
     #[test]

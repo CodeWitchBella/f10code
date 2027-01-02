@@ -102,6 +102,20 @@ environment side is `f10-gateway`'s [`signaling`](../../nix/f10-rtc-native/gatew
   Never accept a typed host and code for RTC; that would need a PAKE. Nothing is fetched over ntfy
   before pairing: an earlier key-bundle request let anyone holding one link make the environment
   publish replies from the ntfy request budget every device's reconnects depend on.
+- **A link people see lacks its code.** Whatever is copied, shared or printed as text leaves `token`
+  out, and the person types the code, so a leaked link alone can't pair. Typing it is safe only
+  because the link still pins the keys: whoever swaps the link for one with their own can't answer
+  without the code, and gets at best an offline guess at 60 bits that are worthless once the link
+  expires. The mailbox id `mb` is random, never derived from the code, and nothing else in the link
+  may give anything to check a guess against. Only two things carry the full link: QR codes, so that
+  scanning stays one step, and `f10-gateway pair --json`, which SSH pairing uses with nobody there to
+  type. Every client splits that one URL with `splitRtcPairingLink`
+  ([`pairingLink.ts`](../../packages/shared/src/rtc/pairingLink.ts)), the Rust CLI with `split_code`.
+  A link without `token` parses as `NeedsCode`, never as a valid link with an empty code, and a typed
+  code stays out of URLs, history, logs and errors. Guest links keep their code.
+- **A wrong code gets no answer.** The gateway drops an offer it can't open, and an answer would let
+  anyone who has the link test guesses. So clients check a code's form before they dial, and a
+  timeout after a typed code says that it may be wrong and lets the person retry with the same link.
 - **Only verified frames cost a publish.** The environment publishes only an answer or refusal to an
   offer that opened and verified; anything else on a mailbox is dropped without a reply. Keep it
   that way: the pairing mailbox is known to whoever saw the link.

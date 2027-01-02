@@ -50,11 +50,11 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { DraftInput } from "../ui/draft-input";
-import { QRCodeSvg } from "../ui/qr-code";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { PairingAccessFields } from "./AuthorizedClientsSettings";
+import { PairingLinkShare } from "./PairingLinkShare";
 import {
   defaultRtcWebAppUrl,
   GATEWAY_FENCE_LABELS,
@@ -177,7 +177,10 @@ function RtcSignalingTestResults({
   );
 }
 
-/** A link this device created: its URL holds the one-time code, so only this tab can show it. */
+/**
+ * A link this device created: its URL holds the one-time code, so only this tab can show it. Shown
+ * and copied only through `PairingLinkShare`, which takes the code out.
+ */
 export interface CreatedGatewayPairingLink {
   readonly pairingLinkId: string;
   readonly url: string;
@@ -210,16 +213,6 @@ export function RtcPairDeviceDialog({
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<CreatedGatewayPairingLink | null>(null);
   const selectedScopes = scopes.filter((scope) => delegatableScopes.includes(scope));
-  const { copyToClipboard, isCopied } = useCopyToClipboard({
-    onError: (error) =>
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: gt`Could not copy pairing URL`,
-          description: error.message,
-        }),
-      ),
-  });
 
   const handleOpenChange = (next: boolean) => {
     onOpenChange(next);
@@ -277,8 +270,8 @@ export function RtcPairDeviceDialog({
               </T>
             ) : (
               <T>
-                On the device you want to pair, open this link in the F10 Code web app or desktop
-                app, or scan or paste it in the Android app. It works once.
+                On the device you want to pair, scan the QR code, or open the link in the F10 Code
+                web app, desktop app or Android app. It works once.
               </T>
             )}
           </DialogDescription>
@@ -296,32 +289,7 @@ export function RtcPairDeviceDialog({
             />
           ) : (
             <div className="flex flex-col items-center gap-3">
-              <div className="w-fit rounded-xl bg-white p-3">
-                <QRCodeSvg
-                  value={created.url}
-                  size={200}
-                  level="L"
-                  marginSize={1}
-                  title={gt`Pairing link. Scan to open on another device`}
-                />
-              </div>
-              <div className="flex w-full items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5">
-                <code
-                  data-broadcast-private
-                  className="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground"
-                >
-                  {created.url}
-                </code>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  className="shrink-0"
-                  onClick={() => copyToClipboard(created.url, undefined)}
-                >
-                  {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-                  {isCopied ? gt`Copied` : gt`Copy link`}
-                </Button>
-              </div>
+              <PairingLinkShare url={created.url} qrSize={200} className="w-full" />
               <p className="text-xs text-muted-foreground">
                 {formatExpiresInLabel(created.expiresAt, nowMs, m)}
               </p>

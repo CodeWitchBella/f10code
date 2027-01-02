@@ -10,6 +10,7 @@ import {
 import { RtcGatewayStatus, type RtcGatewayWarning } from "@t3tools/contracts/rtcAuth";
 import { HOME_DIRECTORY_NAME, hostedWebAppUrl } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { type SplitRtcPairingLink, splitRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -348,7 +349,7 @@ export const pairThroughGateway = Effect.fn("GatewayCli.pair")(function* (input:
   readonly ttl: Option.Option<Duration.Duration>;
   readonly label: Option.Option<string>;
 }) {
-  return yield* runJson("create a pairing link", decodePairJson, {
+  const created = yield* runJson("create a pairing link", decodePairJson, {
     gateway: input.gateway,
     args: [
       "pair",
@@ -374,6 +375,18 @@ export const pairThroughGateway = Effect.fn("GatewayCli.pair")(function* (input:
         ),
     }),
   );
+  const url = printable(created.url);
+  const text = yield* Effect.fromOption(splitRtcPairingLink(url)).pipe(
+    Effect.mapError(
+      (cause) =>
+        new GatewayCliError({
+          action: "create a pairing link",
+          reason: "its answer was not understood",
+          cause,
+        }),
+    ),
+  );
+  return { url, text, expiresAt: created.expiresAt };
 });
 
 /** `f10-gateway status --json`: remote access and the fence, as the gateway sees them. */
@@ -390,20 +403,28 @@ export const gatewayStatus = Effect.fn("GatewayCli.status")(function* (input: {
 
 export const formatGatewayPairOutput = (input: {
   readonly hostLabel: string;
-  readonly link: RtcCreatePairingLinkResult;
+  readonly link: {
+    /** With its code: for the QR code only. */
+    readonly url: string;
+    readonly text: SplitRtcPairingLink;
+    readonly expiresAt: DateTime.Utc;
+  };
   readonly renderQr: (url: string) => string;
-}): string => {
-  const url = printable(input.link.url);
-  return [
+}): string =>
+  [
     `Pairing with ${printable(input.hostLabel)} (end-to-end encrypted).`,
     "",
-    input.renderQr(url),
+    input.renderQr(input.link.url),
     "",
-    `Pairing link: ${url}`,
+    "The QR code includes the pairing code, so don't share a picture of it.",
+    "",
+    `Pairing link: ${input.link.text.link}`,
+    `Code: ${input.link.text.code}`,
     `Expires: ${DateTime.formatIso(input.link.expiresAt)}`,
     "",
+    "Scan the QR code, or open the link on the other device and type the code there. Don't send the two together: whoever has both can pair.",
+    "",
   ].join("\n");
-};
 
 /**
  * The steps that need this install's own commands follow as `gatewayAdvice`. `f10-gateway status`

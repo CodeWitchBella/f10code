@@ -416,3 +416,45 @@ it("always asks before it pairs from a link that opened the app, and never swaps
     harness.openedLink = null;
   }
 });
+
+it("asks for the code a link lacks, flags a typo before pairing, and still asks about an opened link", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("__DEV__", false);
+  harness.pairEncrypted.mockClear();
+  harness.confirm.mockClear();
+  const codeless = ENCRYPTED_LINK.replace("token=23456789ABCD&", "");
+  harness.openedLink = { id: "codeless", link: codeless };
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const submit = () => container.querySelector<HTMLButtonElement>('button[aria-label="submit"]')!;
+  const type = (value: string) => {
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Code"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  try {
+    act(() =>
+      root.render(<ConnectionsNewRouteScreen route={{ params: { opened: "codeless" } }} />),
+    );
+    expect(submit().disabled).toBe(true);
+    type("2345-6789");
+    await act(async () => submit().click());
+    expect(container.textContent).toContain("That isn't a pairing code");
+    expect(harness.confirm).not.toHaveBeenCalled();
+
+    type("2345-6789-abcd");
+    await act(async () => submit().click());
+    expect(harness.pairEncrypted).not.toHaveBeenCalled();
+    await act(async () => harness.confirm.mock.lastCall![0].onConfirm());
+    expect(harness.pairEncrypted).toHaveBeenCalledExactlyOnceWith({
+      pairingLink: codeless,
+      pairingCode: "2345-6789-abcd",
+      label: "Pixel 8",
+    });
+  } finally {
+    act(() => root.unmount());
+    harness.openedLink = null;
+  }
+});

@@ -12,6 +12,7 @@ use super::json::{PairJson, StatusJson};
 use crate::admin::client::{self, ClientError};
 use crate::admin::{CONFIG_KEYS, MAX_MESSAGE};
 use crate::run::output::complain;
+use crate::signaling::pairing_link::split_code;
 
 /// Runs an admin subcommand; `None` when `command` isn't one.
 pub fn run(command: &Command) -> Option<ExitCode> {
@@ -31,14 +32,15 @@ pub fn run(command: &Command) -> Option<ExitCode> {
             });
             let result = ask(&state, &request)?;
             let pair: PairJson = decode(result)?;
-            Ok(if *json {
-                to_line(&pair)
-            } else {
-                format!(
-                    "Pairing link: {}\nExpires: {}\nOpen it on the device to pair (shown once).\n",
-                    pair.url, pair.expires_at
-                )
-            })
+            if *json {
+                return Ok(to_line(&pair));
+            }
+            let (link, code) =
+                split_code(&pair.url).ok_or("the gateway's answer was not understood")?;
+            Ok(format!(
+                "Pairing link: {link}\nCode: {code}\nExpires: {}\nOpen the link on the device to pair and type the code there (shown once).\nDon't send the two together: whoever has both can pair.\n",
+                pair.expires_at
+            ))
         }),
         Command::Devices { state, json } => with_state(state).and_then(|state| {
             let result = ask(&state, &json!({ "op": "devices" }))?;

@@ -58,7 +58,7 @@ M = {
   "sw-all": [(SW, '  if (navigation && !retryable) return plain(405, "Method Not Allowed");\n', ''),
              (SW, '  if (navigation && (fromAnotherSite(event.request) || !NAVIGABLE_PATH.test(rest.slice(slash)))) {',
                   '  if (navigation && false) {')],
-  "link-kh": [("packages/shared/src/rtc/pairingLink.ts", '  if (params.has("kh") || FRAGMENT_KEYS', '  if (FRAGMENT_KEYS')],
+  "link-kh": [("packages/shared/src/rtc/pairingLink.ts", '  if (params.has("kh") || PINNED_KEYS', '  if (PINNED_KEYS')],
   "allow-all": [(HTTP, 'const ALLOWED_PREFIXES = [\n', 'const ALLOWED_PREFIXES = [\n  "/",\n')],
   "static-channel": [("apps/server/src/http.ts", '      (channel && !isEpubReaderPath(url.value.pathname))', '      (false && !isEpubReaderPath(url.value.pathname))'),
                       ("apps/server/src/http.ts", '    if (!opened && channel) return HttpServerResponse.text("Not Found", { status: 404 });', '    if (false) return HttpServerResponse.text("Not Found", { status: 404 });')],

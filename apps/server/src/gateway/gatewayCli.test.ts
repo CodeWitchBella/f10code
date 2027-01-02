@@ -30,7 +30,7 @@ const fixture = JSON.parse(
     new URL("../../../../nix/f10-rtc-native/gateway/tests/fixtures/cli-json.json", import.meta.url),
     "utf8",
   ),
-) as { readonly pair: unknown; readonly status: unknown };
+) as { readonly pair: { readonly url: string }; readonly status: unknown };
 
 const decodePair = Schema.decodeUnknownEffect(Schema.toCodecJson(RtcCreatePairingLinkResult));
 const decodeStatus = Schema.decodeUnknownEffect(Schema.toCodecJson(RtcGatewayStatus));
@@ -85,7 +85,9 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))(
 
     it.effect("pairs through f10-gateway pair --json and prints only what the gateway said", () =>
       Effect.gen(function* () {
-        const stub = yield* stubGateway({ stdout: JSON.stringify(fixture.pair), code: 0 });
+        // A control character that could hide or fake part of the link.
+        const pair = { ...fixture.pair, url: fixture.pair.url.replace("/pair#", "/pair\u202e#") };
+        const stub = yield* stubGateway({ stdout: JSON.stringify(pair), code: 0 });
         const link = yield* pairThroughGateway({
           gateway: stub.gateway,
           stateDir: "/home/u/.f10/gateway",
@@ -108,12 +110,16 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))(
         const output = formatGatewayPairOutput({
           // A label with a terminal escape that would hide what follows.
           hostLabel: "box\u001b[8m\u202e",
-          link: { ...link, url: `${link.url}\u001b[2J` },
+          link,
           renderQr: (url) => `[qr ${url}]`,
         });
         assert.notMatch(output, /[\u001b\u202e]/);
         assert.include(output, "Pairing with box[8m (end-to-end encrypted).");
-        assert.include(output, "[qr https://app.example/#f10pair=v1.AAAA[2J]");
+        assert.include(output, `[qr ${fixture.pair.url}]`);
+        // As text, the link alone must not be enough to pair.
+        assert.equal(output.replace(`[qr ${fixture.pair.url}]`, "").includes("token"), false);
+        assert.include(output, "Pairing link: https://app.example/pair#env=6f1d2c3b");
+        assert.include(output, "Code: 2345-6789-ABCD");
         assert.include(output, "Expires: 2026-12-19T12:30:00.000Z");
       }).pipe(Effect.scoped, Effect.provide(ProcessRunner.layer)),
     );

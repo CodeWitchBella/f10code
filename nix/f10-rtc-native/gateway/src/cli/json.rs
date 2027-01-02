@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PairJson {
     pub pairing_link_id: String,
+    /// With its code, for the programs that pair by themselves (SSH) or draw a QR code.
     pub url: String,
     /// RFC 3339, UTC.
     pub expires_at: String,
