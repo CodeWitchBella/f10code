@@ -6,6 +6,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
+import { readPairingAppLink, REFUSED_PAIRING_APP_LINK } from "@t3tools/shared/rtc/pairingLink";
 import { useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -27,10 +28,12 @@ import { resolveThreadRouteTarget } from "../../threadRoutes";
 import { assetEnvironment } from "../../state/assets";
 import { readProject, readThreadShell } from "../../state/entities";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironment } from "../../state/environments";
+import { openedPairingLinkAtom } from "../../state/linkedThreadView";
 import { previewEnvironment } from "../../state/preview";
 import { allReachableShellsLiveAtom } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
+import { INVALID_RTC_PAIRING_LINK } from "../settings/ConnectionsSettings.logic";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
 /** A link handed over by the OS is a plain click: nothing about it asks for the browser. */
@@ -176,6 +179,16 @@ export function DesktopWebLinkCoordinator() {
   });
 
   const openLink = useEffectEvent(async (url: string) => {
+    const pairingLink = readPairingAppLink(url);
+    if (pairingLink === REFUSED_PAIRING_APP_LINK) {
+      reportFailure(url, m(INVALID_RTC_PAIRING_LINK));
+      return;
+    }
+    if (pairingLink !== null) {
+      appAtomRegistry.set(openedPairingLinkAtom, pairingLink);
+      await router.navigate({ to: "/settings/connections" });
+      return;
+    }
     const appPath = promptLinkAppPath(url);
     if (appPath !== null) {
       // router.navigate would reserialize the prompt query before history keeps it.

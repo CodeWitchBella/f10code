@@ -8,17 +8,20 @@ import {
 } from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { formatPairingAppLink, formatPairingCode } from "@t3tools/shared/rtc/pairingLink";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
+import { DESKTOP_DOWNLOAD_URL } from "../../branding";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { environmentCatalog } from "../../connection/catalog";
 import { defaultDeviceLabel } from "../../connection/clientMetadata";
 import { connectRtcPairing } from "../../connection/onboarding";
 import { currentClientMetadata } from "../../connection/platform";
+import { isElectron } from "../../env";
 import { hostedNtfyRefusal } from "../../hostedApp";
 import type { RtcPairingHost, RtcPairingRequest } from "../../rtc/rtcPairingGate";
 import { savedEncryptedPairingLabel } from "../../rtc/rtcRepair";
@@ -34,6 +37,61 @@ const isBlocked = Schema.is(ConnectionBlockedError);
 const isTransient = Schema.is(ConnectionTransientError);
 
 type Status = "confirm" | "pairing" | "paired" | "error";
+
+/** Hands the link to the desktop app, never with its code: the person types that there. */
+function OpenInDesktopApp({
+  request,
+}: {
+  readonly request: Extract<RtcPairingRequest, { _tag: "Valid" | "NeedsCode" }>;
+}) {
+  const [chosen, setChosen] = useState(false);
+  // Android opens these links in its own app, and there is no iPhone app.
+  if (isElectron || currentClientMetadata().deviceType !== "desktop") return null;
+  return (
+    <div className="mt-6 border-t border-border/70 pt-5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Button
+          size="sm"
+          variant="outline"
+          render={<a href={formatPairingAppLink(request.fragment)} />}
+          onClick={() => setChosen(true)}
+        >
+          <T>Open in the desktop app</T>
+        </Button>
+        <a
+          className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+          href={DESKTOP_DOWNLOAD_URL}
+          rel="noreferrer"
+          target="_blank"
+        >
+          <T>Get the desktop app</T>
+        </a>
+      </div>
+      <div aria-live="polite" className="text-xs text-muted-foreground">
+        {!chosen ? null : request._tag === "Valid" ? (
+          <div className="mt-3 space-y-1.5">
+            <p>
+              <T>The app opens with the link filled in. Type this code there:</T>
+            </p>
+            <code
+              data-broadcast-private
+              className="block font-mono text-sm tracking-wider text-foreground select-all"
+            >
+              {formatPairingCode(request.fragment.token)}
+            </code>
+          </div>
+        ) : (
+          <p className="mt-3">
+            <T>
+              The app opens with the link filled in. Type the code that was shown next to the link
+              when it was created.
+            </T>
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /** Pairs with an environment from an end-to-end encrypted (RTC) pairing link opened at /pair. */
 export function RtcPairingSurface({
@@ -81,6 +139,7 @@ export function RtcPairingSurface({
           title={gt`Sign in first`}
           description={gt`This page is served by an environment this browser isn't signed in to, so it can't save another environment. Sign in to it first and open the link again, or paste the link into Add environment in the desktop app.`}
         />
+        <OpenInDesktopApp request={request} />
       </StandalonePage>
     );
   }
@@ -95,6 +154,7 @@ export function RtcPairingSurface({
             <T>Open app</T>
           </Button>
         </div>
+        <OpenInDesktopApp request={request} />
       </StandalonePage>
     );
   }
@@ -274,6 +334,7 @@ export function RtcPairingSurface({
           </Button>
         )}
       </div>
+      {status === "confirm" || status === "error" ? <OpenInDesktopApp request={request} /> : null}
     </StandalonePage>
   );
 }

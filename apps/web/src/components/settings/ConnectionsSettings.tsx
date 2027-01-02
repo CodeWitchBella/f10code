@@ -427,13 +427,10 @@ function ConnectionsSettingsContent({
     savedEnvironments.find(({ environmentId }) => environmentId === requestedRouteTargetId) ?? null;
   const handleAddBackendDialogOpenChange = (open: boolean) => {
     setAddBackendDialogOpen(open);
-    if (open) {
-      setRouteTarget(null);
-    } else {
-      setSavedBackendError(null);
-      setAddPrefill(null);
-      setRequestedRouteTargetId(null);
-    }
+    if (open) setRouteTarget(null);
+    else setSavedBackendError(null);
+    setAddPrefill(null);
+    setRequestedRouteTargetId(null);
   };
   const openAddRoute = (target: EnvironmentPresentation, pairAgain = false) => {
     setRouteTarget(target);

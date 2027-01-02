@@ -3,8 +3,11 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 
 import {
+  formatPairingAppLink,
   formatRtcPairingLink,
   parseRtcPairingLink,
+  readPairingAppLink,
+  REFUSED_PAIRING_APP_LINK,
   splitRtcPairingLink,
   withPairingCode,
 } from "./pairingLink.ts";
@@ -66,6 +69,39 @@ describe("rtc pairing link", () => {
     assert.isTrue(Option.isNone(withPairingCode(parsed, "2345-6789-ABC1")));
     assert.isTrue(Option.isNone(splitRtcPairingLink(shared.link)));
     assert.isTrue(Option.isNone(splitRtcPairingLink(guestLink)));
+  });
+
+  it("opens the desktop app without the code, and refuses any link that isn't just address and keys", () => {
+    const appLink = formatPairingAppLink(fragment);
+    assert.strictEqual(
+      appLink,
+      link.replace("https://f10.example.com/app/", "f10code://").replace("token=23456789ABCD&", ""),
+    );
+    const scheme = "f10code-dev";
+    const rows: ReadonlyArray<readonly [string, string | null]> = [
+      [appLink, appLink],
+      [appLink.replace("pair#", "pair/#"), appLink],
+      // Nothing but the keys goes on.
+      [`${appLink}&pairingUrl=https://evil.example`, appLink],
+      [appLink.replace("#", "#token=23456789ABCD&"), REFUSED_PAIRING_APP_LINK],
+      [`${appLink}&g=${SHARE}`, REFUSED_PAIRING_APP_LINK],
+      [appLink.replace(SIG, OFF_CURVE), REFUSED_PAIRING_APP_LINK],
+      ["f10code://pair#token=23456789ABCD", REFUSED_PAIRING_APP_LINK],
+      ["f10code://pair", REFUSED_PAIRING_APP_LINK],
+      [appLink.replace("pair#", "pair?token=23456789ABCD#"), null],
+      ["f10code://pair?pairingUrl=https%3A%2F%2Fvps.example.com%2F%23token%3Dabc", null],
+      [appLink.replace("//pair", "//guest"), null],
+      [appLink.replace("pair#", "pair/guest#"), null],
+      [appLink.replace("f10code:", "t3code:"), null],
+      [appLink.replace("f10code:", `${scheme}:`), null],
+      [link, null],
+    ];
+    for (const [input, expected] of rows)
+      assert.strictEqual(readPairingAppLink(input), expected, input);
+    assert.strictEqual(
+      readPairingAppLink(appLink.replace("f10code:", `${scheme}:`), scheme),
+      appLink,
+    );
   });
 
   it("never lets an RTC-looking link through as another kind of link", () => {

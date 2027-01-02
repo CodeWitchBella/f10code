@@ -5,8 +5,8 @@ import { useState } from "react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { render, stubGlobal } from "../../../test/render";
-import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { act, render, stubGlobal } from "../../../test/render";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 
 const mocks = vi.hoisted(() => ({
   pairSshEnvironment: vi.fn<DesktopBridge["pairSshEnvironment"]>(),
@@ -57,12 +57,17 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { DesktopBridge, DesktopSshPairResult } from "@t3tools/contracts/ipc";
 import * as Option from "effect/Option";
 import type { EnvironmentPresentation } from "~/state/environments";
-import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
+import { type AddEnvironmentPrefill, openedPairingLinkAtom } from "~/state/linkedThreadView";
 import { toastManager } from "../ui/toast";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
 
 const LINK_ENVIRONMENT = EnvironmentId.make("6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f");
 const LINK = `https://f10.example.com/pair#token=23456789ABCD&env=${LINK_ENVIRONMENT}&sig=AtmNkqRy4mfmV_xZuyfIoPWX1PMRo-P0MKpVglM4YrZji2ejZsOQktbm6Tx0sbjzQA&kem=Aita1LjZWcvNHkoAPvuQEhGQhkpkE8A4fEiUI0TAszgxpqNnTgohzdRU70_cX8p2ag&nt=https://ntfy.example.com&mb=f10-in-abcdEFGH1234-R_wg58fhOhP7_iJjkdXT6g`;
+
+const APP_LINK = LINK.replace("https://f10.example.com/", "f10code://").replace(
+  "token=23456789ABCD&",
+  "",
+);
 
 const savedOverSsh = (environmentId: EnvironmentId) =>
   ({
@@ -180,6 +185,43 @@ describe("AddEnvironmentDialog", () => {
       .element(page.getByRole("dialog").getByText(/F10 only connects end-to-end encrypted/))
       .toBeInTheDocument();
     expect(mocks.connectPairing).not.toHaveBeenCalled();
+  });
+
+  it("fills in a link the app was opened with, and never pairs one link with another's code", async () => {
+    using _bridge = setup();
+    await using _screen = await render(<Owner />);
+    const openLink = (link: string) =>
+      act(async () => appAtomRegistry.set(openedPairingLinkAtom, link));
+    const next = APP_LINK.replace("R_wg58fhOhP7", "S_wg58fhOhP7");
+    const linkField = page.getByLabelText("Encrypted pairing link");
+    const code = page.getByPlaceholder("XXXX-XXXX-XXXX");
+    const add = page.getByRole("dialog").getByRole("button", { name: "Add environment" });
+
+    await openLink(APP_LINK);
+    await expect.element(page.getByText(/Another app, such as your browser/)).toBeVisible();
+    expect(mocks.connectRtcPairing).not.toHaveBeenCalled();
+    await userEvent.fill(code, "2345-6789-ABCD");
+    await openLink(APP_LINK);
+    await expect.element(code).toHaveValue("2345-6789-ABCD");
+
+    // One that arrives while this one pairs waits for it, then opens with an empty code.
+    const paired = Promise.withResolvers<AtomCommandResult<void, Error>>();
+    mocks.connectRtcPairing.mockReturnValueOnce(paired.promise);
+    await userEvent.click(add);
+    await vi.waitFor(() => expect(mocks.connectRtcPairing).toHaveBeenCalledOnce());
+    await openLink(next);
+    await expect.element(linkField).toHaveValue(APP_LINK);
+    await act(async () => paired.resolve(AsyncResult.success(undefined)));
+    await expect.element(linkField).toHaveValue(next);
+    await expect.element(code).toHaveValue("");
+    expect(mocks.connectRtcPairing.mock.calls[0]![0]).toMatchObject({
+      pairingLink: APP_LINK,
+      pairingCode: "2345-6789-ABCD",
+    });
+
+    await userEvent.keyboard("{Escape}");
+    await expectDefaultModeAfterReopen();
+    await expect.element(page.getByPlaceholder("Paste the pairing link")).toHaveValue("");
   });
 
   it("refuses a pairing over SSH for another machine than the one chosen elsewhere", async () => {

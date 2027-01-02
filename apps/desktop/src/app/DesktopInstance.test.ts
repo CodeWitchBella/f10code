@@ -560,6 +560,8 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
         }),
     } as unknown as ElectronApp.ElectronApp["Service"];
     const received: Array<string> = [];
+    const keys =
+      "#env=6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f&sig=AtmNkqRy4mfmV_xZuyfIoPWX1PMRo-P0MKpVglM4YrZji2ejZsOQktbm6Tx0sbjzQA&kem=Aita1LjZWcvNHkoAPvuQEhGQhkpkE8A4fEiUI0TAszgxpqNnTgohzdRU70_cX8p2ag&nt=https://ntfy.example.com&mb=f10-in-abcdEFGH1234-R_wg58fhOhP7_iJjkdXT6g";
     const pairLink = "f10code://pair?pairingUrl=https%3A%2F%2Fvps.example.com%2F%23token%3Dabc";
     yield* Effect.gen(function* () {
       const instance = yield* DesktopInstance.DesktopInstance;
@@ -574,6 +576,10 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
       assert.strictEqual(open("f10code://new?prompt=hi"), 1);
       assert.strictEqual(open("f10code://threads/env-1/thread-1"), 1);
       assert.strictEqual(open(pairLink), 0);
+      assert.strictEqual(open(`f10code-dev://pair${keys}`), 1);
+      // Its code goes no further than this.
+      assert.strictEqual(open(`f10code-dev://pair${keys}&token=23456789ABCD`), 1);
+      assert.strictEqual(open(`f10code://pair${keys}`), 0);
       assert.strictEqual(open("mailto:hello@example.com"), 0);
       assert.strictEqual(open("f10code://somewhere-else"), 0);
       // Upstream listens on the loopback port this names, which any web page could make it do.
@@ -585,14 +591,17 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
       );
       yield* Effect.yieldNow;
       assert.deepStrictEqual(received, [
+        `f10code://pair${keys}`,
         "https://example.com/page",
         "http://localhost:3000/",
         "f10code://new?prompt=hi",
         "f10code://threads/env-1/thread-1",
+        `f10code://pair${keys}`,
+        "f10code://pair",
       ]);
     }).pipe(
       Effect.provide(layerDesktopInstance(true, [], "darwin", undefined, undefined, listeners)),
-      Effect.provideService(HostProcess.Arguments, ["t3"]),
+      Effect.provideService(HostProcess.Arguments, ["t3", `f10code-dev://pair${keys}`]),
       Effect.provideService(ElectronApp.ElectronApp, electronApp),
       Effect.provideService(ElectronDialog.ElectronDialog, ignoreDialog),
       Effect.provideService(

@@ -1,7 +1,14 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon, LockIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type {
   DesktopDiscoveredSshHost,
@@ -20,7 +27,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
+import { formatPairingAppLink, parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 
 import { cn } from "../../lib/utils";
 import { formatDesktopSshTarget } from "./EnvironmentRow";
@@ -58,7 +65,8 @@ import { currentClientMetadata } from "~/connection/platform";
 import { useEnvironmentQuery } from "~/state/query";
 import { desktopSshHostsStateAtom, filterDiscoveredSshHosts } from "~/state/desktopSshHosts";
 import type { EnvironmentPresentation } from "~/state/environments";
-import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
+import { type AddEnvironmentPrefill, openedPairingLinkAtom } from "~/state/linkedThreadView";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { DIRECT_PAIRING_REFUSAL } from "../../hostedApp";
 import { HostedTrustNotice } from "../auth/HostedTrustNotice";
@@ -197,8 +205,47 @@ export function AddEnvironmentDialog({
   const hasSshHostSuggestionContent =
     desktopBridge !== undefined &&
     (isLoadingDiscoveredSshHosts || unsavedDiscoveredSshHosts.length > 0);
+  // The link this form was last filled in with by something outside the app.
+  const [outsideLink, setOutsideLink] = useState<string | null>(null);
+  const pairingCodeRef = useRef<HTMLInputElement>(null);
+  const isCurrentLink = (link: string | null) =>
+    link !== null &&
+    (rtcPairingLink._tag === "Valid" || rtcPairingLink._tag === "NeedsCode") &&
+    formatPairingAppLink(rtcPairingLink.fragment) === link;
+  const fromOutside = isCurrentLink(outsideLink);
+  const takeOpenedLink = useEffectEvent((link: string | null) => {
+    if (link === null) return;
+    const parsed = parseRtcPairingLink(link);
+    const target = routeTarget ?? prefill;
+    if (
+      target !== null &&
+      (!open || parsed._tag !== "NeedsCode" || parsed.fragment.env !== target.environmentId)
+    ) {
+      // For another machine than this form's. The owner drops its target, which mounts a new form
+      // that takes the link.
+      onOpenChange(true);
+      return;
+    }
+    appAtomRegistry.set(openedPairingLinkAtom, null);
+    setOutsideLink(link);
+    setSavedBackendMode("remote");
+    setSshStep(null);
+    onErrorChange(null);
+    if (!isCurrentLink(link)) {
+      setSavedBackendHost(link);
+      // A code belongs to one link.
+      setSavedBackendPairingCode("");
+    }
+    if (!open) onOpenChange(true);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the links the system opens the app with; one that arrives during a pairing waits for it to end
+  useEffect(() => {
+    if (isAddingSavedBackend) return;
+    return appAtomRegistry.subscribe(openedPairingLinkAtom, takeOpenedLink, { immediate: true });
+  }, [isAddingSavedBackend]);
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
+      setOutsideLink(null);
       savedBackendSessionRef.current += 1;
       setSavedBackendMode(initialMode);
       setSshStep(null);
@@ -646,6 +693,16 @@ export function AddEnvironmentDialog({
   const renderRemoteFields = () => (
     <div className="space-y-3">
       <HostedTrustNotice />
+      {fromOutside ? (
+        <Alert variant="warning">
+          <AlertDescription>
+            <T>
+              Another app, such as your browser, opened this link. Pairing adds the environment it
+              names to this device. Continue only if you trust whoever sent it.
+            </T>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <div
         className={cn(
           "grid gap-3",
@@ -699,6 +756,7 @@ export function AddEnvironmentDialog({
             <T>Pairing code</T>
           </span>
           <Input
+            ref={pairingCodeRef}
             data-broadcast-field
             value={savedBackendPairingCode}
             onChange={(event) => setSavedBackendPairingCode(event.target.value)}
@@ -909,7 +967,10 @@ export function AddEnvironmentDialog({
           </>
         }
       />
-      <DialogPopup className="max-h-[80dvh] sm:max-w-3xl">
+      <DialogPopup
+        className="max-h-[80dvh] sm:max-w-3xl"
+        {...(fromOutside ? { initialFocus: pairingCodeRef } : {})}
+      >
         <DialogHeader>
           <DialogTitle>
             {routeTarget && pairAgain

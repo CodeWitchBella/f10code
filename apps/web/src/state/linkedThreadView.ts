@@ -213,6 +213,16 @@ export const addEnvironmentPrefillAtom = Atom.make<AddEnvironmentPrefill | null>
   Atom.withLabel("add-environment-prefill"),
 );
 
+/**
+ * The encrypted pairing link the desktop app was just opened with, until the add-environment dialog
+ * takes it.
+ */
+export const openedPairingLinkAtom = Atom.make<string | null>(null).pipe(
+  // Nothing reads it while Settings loads or another pairing runs.
+  Atom.keepAlive,
+  Atom.withLabel("opened-pairing-link"),
+);
+
 /** A saved environment that removed this device, which Settings → Environments opens the add-route dialog for to pair again. */
 export const addRouteTargetAtom = Atom.make<EnvironmentId | null>(null).pipe(
   Atom.withLabel("add-route-target"),
