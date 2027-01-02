@@ -1825,8 +1825,7 @@
           <h2>Every request goes through a proxy</h2>
           <p class="lede">
             The VM isn't connected to your network. It can only talk to our proxy, a program on your
-            computer that decides what gets through. Each VM has its own line to it, so one VM can't
-            pose as another.
+            computer that decides what gets through.
           </p>
           <div class="way">
             <div class="frame vm">
@@ -1878,8 +1877,8 @@
                 <div>
                   <b>Hosts you allow</b
                   ><span
-                    >Only over HTTPS, and never at a private address, like your router's. You can
-                    limit a host to downloads.</span
+                    >Only over HTTPS, never private addresses like your router's. You can limit a
+                    host to downloads.</span
                   >
                 </div>
               </li>
@@ -1897,14 +1896,12 @@
           <div class="text">
             <h3>An agent can't leak a login it doesn't have</h3>
             <p>
-              With a real one, it could send it to the wrong host or commit it in a file. So it gets
-              a fake one, and the proxy swaps in the real one on the way to the right host. OpenCode
-              can't work that way, so it keeps its login in a VM of its own, which the code of your
-              tasks can't read.
+              It gets a fake one, and the proxy swaps in the real one for the right host. OpenCode's
+              login stays in a VM of its own instead, where your project's code can't read it.
             </p>
             <p>
-              Logins you add in settings work the same way. Only add them for hosts you trust: a
-              host could repeat the login in its answer, and the agent would see it.
+              Logins you add in settings get swapped in too. Only add logins for hosts you trust: an
+              answer could repeat the login, and the agent would see it.
             </p>
           </div>
           <div class="swap">
@@ -1954,18 +1951,15 @@
             <div>
               <h3>Does the proxy read my traffic?</h3>
               <p>
-                The proxy runs on your computer, not on our servers. It can't read traffic to hosts
-                you just allow, because that stays encrypted. It does open Claude's and Codex's
-                requests, those to your repository and the tools, and to hosts you added a login for
-                or set to download only, because it has to check them or put the login in.
+                Not to hosts you just allow: that stays encrypted. It does open requests to Claude,
+                Codex, your repository, the tools, and hosts you added a login for or limited to
+                downloads, to check them or put the login in. That happens on your computer, not on
+                our servers.
               </p>
             </div>
             <div>
               <h3>Can the agent allow a host itself?</h3>
-              <p>
-                No. The list is in the app's settings, where the agent can't get at it. We don't
-                keep it in the repository, because the agent can edit that.
-              </p>
+              <p>No. The list is in the app's settings, which the agent can't reach.</p>
             </div>
           </div>
         </div>
