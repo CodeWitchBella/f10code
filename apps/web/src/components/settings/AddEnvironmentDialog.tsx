@@ -53,7 +53,7 @@ import {
   DialogTrigger,
 } from "../ui/dialog";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { Alert, AlertDescription } from "../ui/alert";
+import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { AnimatedHeight } from "../AnimatedHeight";
 import {
@@ -227,22 +227,26 @@ export function AddEnvironmentDialog({
       return;
     }
     appAtomRegistry.set(openedPairingLinkAtom, null);
+    // Always set together: links can arrive faster than renders, and the form must never show one
+    // without saying where it came from.
     setOutsideLink(link);
+    setSavedBackendHost(link);
     setSavedBackendMode("remote");
     setSshStep(null);
     onErrorChange(null);
-    if (!isCurrentLink(link)) {
-      setSavedBackendHost(link);
-      // A code belongs to one link.
-      setSavedBackendPairingCode("");
-    }
+    // A code belongs to one link.
+    if (!isCurrentLink(link)) setSavedBackendPairingCode("");
     if (!open) onOpenChange(true);
   });
+  // What SSH pairing answered is said nowhere else, so a link doesn't replace it either.
+  const holdsOpenedLink =
+    isAddingSavedBackend || sshStep !== null || (savedBackendMode === "ssh" && error !== null);
+  const linkIsWaiting = useAtomValue(openedPairingLinkAtom) !== null && holdsOpenedLink;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the links the system opens the app with; one that arrives during a pairing waits for it to end
   useEffect(() => {
-    if (isAddingSavedBackend) return;
+    if (holdsOpenedLink) return;
     return appAtomRegistry.subscribe(openedPairingLinkAtom, takeOpenedLink, { immediate: true });
-  }, [isAddingSavedBackend]);
+  }, [holdsOpenedLink]);
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       setOutsideLink(null);
@@ -303,6 +307,7 @@ export function AddEnvironmentDialog({
   const connectSavedBackendSshTarget = async (target: DesktopSshEnvironmentTarget) => {
     if (!desktopBridge) return;
     const chosen = routeTarget ?? prefill;
+    setIsAddingSavedBackend(true);
     const savedTunnel = chosen
       ? undefined
       : (findSavedSshTunnel(savedEnvironments, target) ??
@@ -315,13 +320,13 @@ export function AddEnvironmentDialog({
         gt`${{ host: target.alias }} is already saved as ${{ environment: savedTunnel.label }}, with an SSH tunnel F10 no longer uses. Pair ${{ environment: savedTunnel.label }} again?`,
       )) !== true
     ) {
+      setIsAddingSavedBackend(false);
       return;
     }
     const expected = chosen ?? savedTunnel ?? null;
     const session = savedBackendSessionRef.current;
     const current = () => session === savedBackendSessionRef.current;
     const label = deviceLabel.trim();
-    setIsAddingSavedBackend(true);
     onErrorChange(null);
     let answer: DesktopSshPairResult;
     try {
@@ -1001,6 +1006,29 @@ export function AddEnvironmentDialog({
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-4">
+            {linkIsWaiting ? (
+              <Alert role="status">
+                <AlertDescription>
+                  <T>
+                    A pairing link was opened. It is filled in here once you are done with this.
+                  </T>
+                </AlertDescription>
+                {isAddingSavedBackend ? null : (
+                  <AlertAction>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => {
+                        setSshStep(null);
+                        onErrorChange(null);
+                      }}
+                    >
+                      <T>Use the link now</T>
+                    </Button>
+                  </AlertAction>
+                )}
+              </Alert>
+            ) : null}
             <div className="grid gap-3 sm:grid-cols-2">
               {renderConnectionModeCard({
                 mode: "remote",

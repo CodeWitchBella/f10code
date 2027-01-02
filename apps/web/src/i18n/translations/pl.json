@@ -7918,6 +7918,8 @@
   "6498bf7f6fb1554a": "Nazwa użytkownika",
   "f625bc5e4ff61842": "Port",
   "c062521c475d6cf9": "Dodaj środowisko",
+  "0563773eff94abb2": "Otwarto link parowania. Zostanie tu wpisany, gdy skończysz.",
+  "98bde824e0a36059": "Użyj linku teraz",
   "1b623443ebf74d30": "Dostawca",
   "bb51cc638d157ff8": "Codex CLI",
   "fc4d2ea1ab923309": ["Używa Codex CLI na ", ["environment"], " i jego logowania."],

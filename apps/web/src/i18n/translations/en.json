@@ -6777,6 +6777,8 @@
   "6498bf7f6fb1554a": "Username",
   "f625bc5e4ff61842": "Port",
   "c062521c475d6cf9": "Add environment",
+  "0563773eff94abb2": "A pairing link was opened. It is filled in here once you are done with this.",
+  "98bde824e0a36059": "Use the link now",
   "1b623443ebf74d30": "Provider",
   "bb51cc638d157ff8": "Codex CLI",
   "fc4d2ea1ab923309": ["Uses the Codex CLI on ", ["environment"], " and its sign-in."],

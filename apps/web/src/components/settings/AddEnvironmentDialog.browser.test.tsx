@@ -224,6 +224,25 @@ describe("AddEnvironmentDialog", () => {
     await expect.element(page.getByPlaceholder("Paste the pairing link")).toHaveValue("");
   });
 
+  it("keeps what SSH pairing answered when a link was opened meanwhile", async () => {
+    using _bridge = setup();
+    const answer = Promise.withResolvers<DesktopSshPairResult>();
+    mocks.pairSshEnvironment.mockReturnValueOnce(answer.promise);
+    await using _screen = await render(<Owner />);
+    await openDialogOnSsh();
+    await submitSshHost();
+    await vi.waitFor(() => expect(mocks.pairSshEnvironment).toHaveBeenCalledOnce());
+    await act(async () => appAtomRegistry.set(openedPairingLinkAtom, APP_LINK));
+    await act(async () =>
+      answer.resolve({ type: "ssh-password-prompt-cancelled", message: "No password given" }),
+    );
+    await expect.element(page.getByText("No password given")).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Use the link now" }));
+    await expect.element(page.getByLabelText("Encrypted pairing link")).toHaveValue(APP_LINK);
+    await expect.element(page.getByText("No password given")).not.toBeInTheDocument();
+  });
+
   it("refuses a pairing over SSH for another machine than the one chosen elsewhere", async () => {
     using _bridge = setup();
     const vm = EnvironmentId.make("vm");

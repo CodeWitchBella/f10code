@@ -7512,6 +7512,8 @@
   "6498bf7f6fb1554a": "Benutzername",
   "f625bc5e4ff61842": "Port",
   "c062521c475d6cf9": "Umgebung hinzufügen",
+  "0563773eff94abb2": "Ein Kopplungslink wurde geöffnet. Er wird hier eingetragen, sobald du hiermit fertig bist.",
+  "98bde824e0a36059": "Link jetzt verwenden",
   "1b623443ebf74d30": "Anbieter",
   "bb51cc638d157ff8": "Codex CLI",
   "fc4d2ea1ab923309": ["Verwendet die Codex CLI auf ", ["environment"], " und deren Anmeldung."],

@@ -7260,6 +7260,8 @@
   "6498bf7f6fb1554a": "Nome de usuário",
   "f625bc5e4ff61842": "Porta",
   "c062521c475d6cf9": "Adicionar ambiente",
+  "0563773eff94abb2": "Um link de pareamento foi aberto. Ele será preenchido aqui quando você terminar isto.",
+  "98bde824e0a36059": "Usar o link agora",
   "1b623443ebf74d30": "Provedor",
   "bb51cc638d157ff8": "CLI do Codex",
   "fc4d2ea1ab923309": ["Usa a CLI do Codex em ", ["environment"], " e o login dela."],

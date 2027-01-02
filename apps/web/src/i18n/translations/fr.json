@@ -7342,6 +7342,8 @@
   "6498bf7f6fb1554a": "Nom d’utilisateur",
   "f625bc5e4ff61842": "Port",
   "c062521c475d6cf9": "Ajouter un environnement",
+  "0563773eff94abb2": "Un lien d’appairage a été ouvert. Il sera rempli ici quand vous aurez terminé.",
+  "98bde824e0a36059": "Utiliser le lien maintenant",
   "1b623443ebf74d30": "Fournisseur",
   "bb51cc638d157ff8": "CLI Codex",
   "fc4d2ea1ab923309": ["Utilise la CLI Codex installée sur ", ["environment"], " et sa connexion."],

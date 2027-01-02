@@ -41,13 +41,16 @@ type Status = "confirm" | "pairing" | "paired" | "error";
 /** Hands the link to the desktop app, never with its code: the person types that there. */
 function OpenInDesktopApp({
   request,
+  offered = true,
 }: {
+  /** False hides it but remembers that the app was chosen, so its code is there after an error. */
+  readonly offered?: boolean;
   readonly request: Extract<RtcPairingRequest, { _tag: "Valid" | "NeedsCode" }>;
 }) {
   const [chosen, setChosen] = useState(false);
   const { deviceType, os } = currentClientMetadata();
   // F10's desktop app is for Linux only, and Android opens these links in its own app.
-  if (isElectron || deviceType !== "desktop" || os !== "Linux") return null;
+  if (!offered || isElectron || deviceType !== "desktop" || os !== "Linux") return null;
   return (
     <div className="mt-6 border-t border-border/70 pt-5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -335,7 +338,7 @@ export function RtcPairingSurface({
           </Button>
         )}
       </div>
-      {status === "confirm" || status === "error" ? <OpenInDesktopApp request={request} /> : null}
+      <OpenInDesktopApp request={request} offered={status === "confirm" || status === "error"} />
     </StandalonePage>
   );
 }

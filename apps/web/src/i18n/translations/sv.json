@@ -7040,6 +7040,8 @@
   "6498bf7f6fb1554a": "Användarnamn",
   "f625bc5e4ff61842": "Port",
   "c062521c475d6cf9": "Lägg till miljö",
+  "0563773eff94abb2": "En parkopplingslänk öppnades. Den fylls i här när du är klar med det här.",
+  "98bde824e0a36059": "Använd länken nu",
   "1b623443ebf74d30": "Leverantör",
   "bb51cc638d157ff8": "Codex CLI",
   "fc4d2ea1ab923309": ["Använder Codex CLI på ", ["environment"], " och dess inloggning."],

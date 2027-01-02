@@ -7299,6 +7299,8 @@
   "6498bf7f6fb1554a": "Nombre de usuario",
   "f625bc5e4ff61842": "Puerto",
   "c062521c475d6cf9": "Añadir entorno",
+  "0563773eff94abb2": "Se abrió un enlace de emparejamiento. Se rellenará aquí cuando termines con esto.",
+  "98bde824e0a36059": "Usar el enlace ahora",
   "1b623443ebf74d30": "Proveedor",
   "bb51cc638d157ff8": "CLI de Codex",
   "fc4d2ea1ab923309": ["Usa la CLI de Codex de ", ["environment"], " y su inicio de sesión."],
