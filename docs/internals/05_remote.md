@@ -113,6 +113,13 @@ environment side is `f10-gateway`'s [`signaling`](../../nix/f10-rtc-native/gatew
   ([`pairingLink.ts`](../../packages/shared/src/rtc/pairingLink.ts)), the Rust CLI with `split_code`.
   A link without `token` parses as `NeedsCode`, never as a valid link with an empty code, and a typed
   code stays out of URLs, history, logs and errors. Guest links keep their code.
+- **The desktop app's link never has the code.** `/pair` offers `f10code://pair#…`, with the same
+  address and keys. Any program can claim a custom scheme and read what it is opened with, so links
+  weren't allowed to use one while they held the code; without it, a program that takes the link can
+  pair no more than anyone else who saw it. Keep it that way: a page opened from a QR code shows
+  the code to type, and the main process refuses a link that has one and passes on only the address
+  and keys. Any website can open the scheme too, so the app only fills in the Add environment form
+  and says that the link came from outside.
 - **A wrong code gets no answer.** The gateway drops an offer it can't open, and an answer would let
   anyone who has the link test guesses. So clients check a code's form before they dial, and a
   timeout after a typed code says that it may be wrong and lets the person retry with the same link.
