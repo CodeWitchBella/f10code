@@ -45,8 +45,9 @@ function OpenInDesktopApp({
   readonly request: Extract<RtcPairingRequest, { _tag: "Valid" | "NeedsCode" }>;
 }) {
   const [chosen, setChosen] = useState(false);
-  // Android opens these links in its own app, and there is no iPhone app.
-  if (isElectron || currentClientMetadata().deviceType !== "desktop") return null;
+  const { deviceType, os } = currentClientMetadata();
+  // F10's desktop app is for Linux only, and Android opens these links in its own app.
+  if (isElectron || deviceType !== "desktop" || os !== "Linux") return null;
   return (
     <div className="mt-6 border-t border-border/70 pt-5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
