@@ -15,13 +15,13 @@ Environments use their machine's name. To rename one on every device, choose **R
 
 ## Pair a device
 
-F10 Code's apps only connect to other computers end-to-end encrypted. On the host, [create an encrypted pairing link](./remote-access-encrypted.md#pair-a-device), then open it, scan it, or paste it in **Settings → Environments → Add environment** on the other device. It works on a LAN, over Tailscale and across the internet. Paired devices stay signed in while active; sessions unused for 30 days must re-pair.
+F10 Code's apps only connect to other computers end-to-end encrypted. On the host, [create an encrypted pairing link](./remote-access-encrypted.md#pair-a-device), then scan its QR code on the other device, or open the link there (or paste it in **Settings → Environments → Add environment**) and type its code. It works on a LAN, over Tailscale and across the internet. Paired devices stay signed in while active; sessions unused for 30 days must re-pair.
 
 F10 Code refuses a plain address and code, or a pairing link that leads to a plain address, before it sends anything. That includes T3 Code servers, which don't offer encrypted connections: use T3 Code's own apps for those. A server's own page in a browser, such as one you open at `http://localhost`, still signs in to that server with its own pairing link.
 
 ### Environments saved with a direct connection
 
-Environments you added by address, including over a LAN or Tailscale, stay in the list but no longer connect. They show **Pair again…**: create an encrypted pairing link on that computer and paste it there. The new pairing replaces the direct connection. If you don't need the environment any more, remove it from its menu.
+Environments you added by address, including over a LAN or Tailscale, stay in the list but no longer connect. They show **Pair again…**: create an encrypted pairing link on that computer, paste it there and type its code. The new pairing replaces the direct connection. If you don't need the environment any more, remove it from its menu.
 
 ### Balance new threads across machines
 

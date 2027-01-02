@@ -132,19 +132,21 @@ Open UDP port 3478 and enter `stun:your-host:3478`. Use host networking: port pu
 
 A server installed from the terminal has remote access off. The easiest way to turn it on is to [pair over SSH](./remote-access.md#pair-over-ssh) from the desktop app, which asks first and then copies its settings.
 
-To do it on the server, start the background service (`f10 service install`) and run `f10 pair`. It names the servers devices will find this machine through and asks whether to turn on remote access. If you agree, it prints a pairing link, which opens in the [F10 team's web app](#web-app). If you use your own ntfy server, it first asks for the address of the web app you host. It keeps every setting you already changed, so set your own ntfy or STUN server first if you don't want the default ones.
+To do it on the server, start the background service (`f10 service install`) and run `f10 pair`. It names the servers devices will find this machine through and asks whether to turn on remote access. If you agree, it prints a QR code, and a pairing link with its code. The link opens in the [F10 team's web app](#web-app). If you use your own ntfy server, it first asks for the address of the web app you host. It keeps every setting you already changed, so set your own ntfy or STUN server first if you don't want the default ones.
 
 If you say no, or run it from a script, nothing changes: it lists what is missing and the commands that set it, with this server's own paths. Then run `f10 pair` again.
 
 ## Pair a device
 
-1. On the computer, open **Settings → Sharing & access** and, under **End-to-end encrypted remote access**, choose **Pair a device…**. It is available once signaling is live. Pick the device's access, choose **Create link**, then copy the link or show its QR code. On a Linux server without the app, run `t3 pair` ([set it up](#set-up-a-linux-server) first).
-2. On the device, either paste the link into **Settings → Environments → Add environment** in the desktop app, or open it in a browser (scan the QR code). On a phone, use the app instead ([Mobile](#mobile)). If the link's web app is a server page you aren't signed in to, sign in there first, or use the desktop app.
+1. On the computer, open **Settings → Sharing & access** and, under **End-to-end encrypted remote access**, choose **Pair a device…**. It is available once signaling is live. Pick the device's access, choose **Create link**. It shows a QR code, and below it the link and its code. On a Linux server without the app, run `t3 pair` ([set it up](#set-up-a-linux-server) first).
+2. On the device, either scan the QR code, or paste the link into **Settings → Environments → Add environment** in the desktop app or open it in a browser, and type the code. On a phone, use the app instead ([Mobile](#mobile)). If the link's web app is a server page you aren't signed in to, sign in there first, or use the desktop app.
 3. Check the device name and confirm. Pairing can take up to half a minute. It is done once the computer's signed answer arrives: the device saves the computer and then connects, so a network path that doesn't work shows as a connection problem on the saved computer, not as a failed pairing.
 
 To pair a device again, for example after it was removed, open a new link the same way. If the device already has an encrypted pairing for that computer, it asks before replacing it; the computer's other routes are kept. The old pairing normally ends once the new one has connected. If the computer restarts in between, runs an older F10 Code, or the device has lost its old keys, the old entry stays in the computer's list until you revoke it there or it has gone unused for 30 days.
 
-Treat the link like a password until it's used: anyone who has it can pair. It works once and expires like other pairing links. Typing a host and code is not supported for encrypted pairing; use the link or QR code.
+The link alone can't pair a device: it also takes the code. Don't send the two together, because anyone who has both can pair. The QR code includes the code, so don't share a picture of it. A link works once and expires like other pairing links.
+
+If pairing gets no answer after you typed the code, the code may be wrong: check it and try again with the same link. The code alone isn't enough either, because the link is what tells the device which computer to trust.
 
 A paired device stays paired as long as it connects at least once every 30 days. Its keys live in that app or browser: clearing the browser's site data, or opening the desktop app from a different frontend, means pairing again.
 
@@ -152,7 +154,7 @@ A paired device stays paired as long as it connects at least once every 30 days.
 
 The [Android app](./install.md#android-app) connects over encrypted connections too. There is no iPhone app.
 
-**Pair** in the app: open **Add environment**, then scan the QR code from **Pair a device…** or paste the link. Opening a link to [our web app](#web-app) on the phone, for example from a chat, opens the app with the link filled in, and nothing is paired until you confirm. If it opens in the browser instead, or your link goes to a web app you host yourself, paste it in the app. Don't confirm a link you didn't ask for: it adds someone else's computer to your app. A link from **Pair a device…** expires after five minutes; if pairing gets no answer, create a new one.
+**Pair** in the app: open **Add environment**, then scan the QR code from **Pair a device…** or paste the link and type its code. Opening a link to [our web app](#web-app) on the phone, for example from a chat, opens the app with the link filled in. You type the code, and nothing is paired until you confirm. If it opens in the browser instead, or your link goes to a web app you host yourself, paste it in the app. Don't confirm a link you didn't ask for: it adds someone else's computer to your app. A link from **Pair a device…** expires after five minutes; if pairing gets no answer and the code is right, create a new one.
 
 **What works**: threads, chat and terminals; images, attachments, file previews and downloads, video and audio (with seeking), PDFs, EPUB books, uploads, HTML renders, read aloud, and live browser previews, except uploading files to a page or downloading from it. HTML files and attachments run their scripts and keep their styles, but can't load anything from the network or open files other than the ones next to them; a link in one opens only when you tap it. That needs Android System WebView 152 or newer (update it in Google Play). With an older one they show as plain pages, without scripts, styles or working links.
 

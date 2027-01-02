@@ -1832,13 +1832,14 @@ AQT03BHkrF-VwhQrMttbCmJe7jK_ZMnD8wDgNrCNAeta3ZZ0jXQOprFfXe41tIFmAtHxflJp4O2hM_vz
           <h2>Pairing: exchanging keys</h2>
           <p class="lede">
             The messages are only safe if both sides already have each other's keys. They swap those
-            once, when you pair them. You create a link on your computer and open it on your laptop,
-            or scan it with a phone. The link contains your computer's keys, so your laptop doesn't
-            have to get them from a server.
+            once, when you pair them. You create a link on your computer, open it on your laptop and
+            type the code your computer shows. With a phone, you scan a QR code that contains both.
+            The link contains your computer's keys, so your laptop doesn't have to get them from a
+            server.
           </p>
           <div class="screen url">
             <span>https://app.f10code.app/pair</span
-            >#<b>token</b>=K7QM2XWP9RTD&amp;<b>sig</b>=A9f3…&amp;<b>kem</b>=Ax71…&amp;<b>env</b>=67ae6d4d…&amp;<b>nt</b>=https://ntfy.f10code.app/&amp;<b>mb</b>=f10-in-…
+            >#<b>sig</b>=A9f3…&amp;<b>kem</b>=Ax71…&amp;<b>env</b>=67ae6d4d…&amp;<b>nt</b>=https://ntfy.f10code.app/&amp;<b>mb</b>=f10-in-…
           </div>
           <table class="parts">
             <tbody>
@@ -1847,13 +1848,6 @@ AQT03BHkrF-VwhQrMttbCmJe7jK_ZMnD8wDgNrCNAeta3ZZ0jXQOprFfXe41tIFmAtHxflJp4O2hM_vz
                 <td>
                   The web app that opens the link. Browsers never send what comes after the # to a
                   server, so ours doesn't see it.
-                </td>
-              </tr>
-              <tr>
-                <th scope="row"><b>token</b></th>
-                <td>
-                  A code that works once. If nobody uses it, it expires, normally after five
-                  minutes.
                 </td>
               </tr>
               <tr>
@@ -1870,6 +1864,14 @@ AQT03BHkrF-VwhQrMttbCmJe7jK_ZMnD8wDgNrCNAeta3ZZ0jXQOprFfXe41tIFmAtHxflJp4O2hM_vz
                   messages.
                 </td>
               </tr>
+              <tr>
+                <th scope="row">The code</th>
+                <td>
+                  Not in the link: your computer shows it separately, like
+                  <b>K7QM-2XWP-9RTD</b>. It works once. If nobody uses it, it expires, normally
+                  after five minutes.
+                </td>
+              </tr>
             </tbody>
           </table>
           <div class="two">
@@ -1881,10 +1883,11 @@ AQT03BHkrF-VwhQrMttbCmJe7jK_ZMnD8wDgNrCNAeta3ZZ0jXQOprFfXe41tIFmAtHxflJp4O2hM_vz
               </p>
             </div>
             <div>
-              <h3>Why can't I just type a code?</h3>
+              <h3>Why isn't the code enough?</h3>
               <p>
                 A code alone doesn't prove who you're connecting to. A server in between could
-                pretend to be your computer. The keys in the link prevent that.
+                pretend to be your computer. The keys in the link prevent that, so you need the link
+                as well.
               </p>
             </div>
           </div>
@@ -2113,7 +2116,8 @@ AQT03BHkrF-VwhQrMttbCmJe7jK_ZMnD8wDgNrCNAeta3ZZ0jXQOprFfXe41tIFmAtHxflJp4O2hM_vz
               <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
               <p>
                 There are 32<sup>12</sup> possible codes, about a billion billion. Only your
-                computer can check a guess, and the link normally expires after five minutes.
+                computer can check a guess, even for someone who has the link, and it normally
+                expires after five minutes.
               </p>
             </div>
           </details>
@@ -2122,9 +2126,10 @@ AQT03BHkrF-VwhQrMttbCmJe7jK_ZMnD8wDgNrCNAeta3ZZ0jXQOprFfXe41tIFmAtHxflJp4O2hM_vz
             <div class="fate">
               <svg class="px" width="32" height="30" aria-hidden="true"><use href="#p-warn" /></svg>
               <p>
-                <strong class="no">This one can work.</strong> Anyone who has the link can pair with
-                it. If someone else uses it first, it won't work for you. You can see their device
-                in settings and revoke it.
+                <strong class="no">This one can work, but the link alone isn't enough.</strong>
+                They'd also need the code your computer shows, so don't send the two together. A QR
+                code contains both, so don't share a picture of it. If someone else pairs first, the
+                link won't work for you. You can see their device in settings and revoke it.
               </p>
             </div>
           </details>
@@ -2268,8 +2273,8 @@ AQT03BHkrF-VwhQrMttbCmJe7jK_ZMnD8wDgNrCNAeta3ZZ0jXQOprFfXe41tIFmAtHxflJp4O2hM_vz
                 instead.
               </li>
               <li>
-                <strong>Anyone with the pairing link.</strong> Until it's used or expires, anyone
-                who has it can pair. Treat it like a password.
+                <strong>Anyone with the pairing link and its code.</strong> Until they're used or
+                expire, anyone who has both, or a picture of the QR code, can pair.
               </li>
               <li>
                 <strong>The devices you pair.</strong> Anyone using your unlocked laptop can do what
