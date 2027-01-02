@@ -219,6 +219,16 @@ describe("AddEnvironmentDialog", () => {
       pairingCode: "2345-6789-ABCD",
     });
 
+    // One with its code needs no typing, but still says where it came from and waits for a yes.
+    const withCode = next.replace("#", "#token=23456789ABCD&");
+    await openLink(withCode);
+    await expect.element(linkField).toHaveValue(withCode);
+    await expect.element(code).not.toBeInTheDocument();
+    await expect.element(page.getByText(/Another app, such as your browser/)).toBeVisible();
+    expect(mocks.connectRtcPairing).toHaveBeenCalledOnce();
+    await userEvent.fill(linkField, next);
+    await expect.element(page.getByText(/Another app, such as your browser/)).toBeVisible();
+
     await userEvent.keyboard("{Escape}");
     await expectDefaultModeAfterReopen();
     await expect.element(page.getByPlaceholder("Paste the pairing link")).toHaveValue("");

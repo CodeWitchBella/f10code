@@ -104,7 +104,13 @@ export const withPairingCode = (
   }));
 
 /** `XXXX-XXXX-XXXX`, for reading aloud and typing; `canonicalPairingCode` reads it back. */
-export const formatPairingCode = (code: string) => code.match(/.{1,4}/g)?.join("-") ?? code;
+const formatPairingCode = (code: string) => code.match(/.{1,4}/g)?.join("-") ?? code;
+
+/** Whether both links open the same pairing, whatever either says about the code. */
+export const isSamePairingLink = (
+  a: RtcCodelessPairingLinkFragment,
+  b: RtcCodelessPairingLinkFragment,
+) => PINNED_KEYS.every((key) => a[key] === b[key]);
 
 /** What people copy, share or print instead of a full link: either part alone can't pair. */
 export interface SplitRtcPairingLink {
@@ -157,17 +163,20 @@ export const formatRtcPairingLink = (
 /** Stands for a pairing link the desktop app was opened with and can't use, without its contents. */
 export const REFUSED_PAIRING_APP_LINK = `${DESKTOP_URL_SCHEME}://pair`;
 
-/**
- * Opens the desktop app with the link filled in. Any program can claim the scheme and read what it
- * is opened with, so this never carries the code, even when `fragment` has one.
- */
-export const formatPairingAppLink = (fragment: RtcCodelessPairingLinkFragment): string =>
-  `${REFUSED_PAIRING_APP_LINK}#${formatFragment(PINNED_KEYS, fragment)}`;
+/** Opens the desktop app with the link filled in, and its code if `fragment` has one. */
+export const formatPairingAppLink = (
+  fragment: RtcPairingLinkFragment | RtcCodelessPairingLinkFragment,
+): string =>
+  `${REFUSED_PAIRING_APP_LINK}#${
+    "token" in fragment
+      ? formatFragment(FRAGMENT_KEYS, fragment)
+      : formatFragment(PINNED_KEYS, fragment)
+  }`;
 
 /**
  * The pairing link in a `<scheme>://pair#…` the system opened the app with, rebuilt from its
- * address and keys; `REFUSED_PAIRING_APP_LINK` if it has a code or isn't a pairing link; null for
- * any other URL, upstream's `?pairingUrl=` included.
+ * address, keys and code; `REFUSED_PAIRING_APP_LINK` if it isn't a pairing link; null for any other
+ * URL, upstream's `?pairingUrl=` included.
  */
 export const readPairingAppLink = (value: string, scheme = DESKTOP_URL_SCHEME): string | null => {
   const url = parseUrl(value);
@@ -180,7 +189,7 @@ export const readPairingAppLink = (value: string, scheme = DESKTOP_URL_SCHEME): 
     return null;
   }
   const parsed = parseRtcPairingLink(url.hash);
-  return parsed._tag === "NeedsCode"
+  return parsed._tag === "Valid" || parsed._tag === "NeedsCode"
     ? formatPairingAppLink(parsed.fragment)
     : REFUSED_PAIRING_APP_LINK;
 };

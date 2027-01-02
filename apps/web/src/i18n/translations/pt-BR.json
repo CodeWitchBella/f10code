@@ -12838,7 +12838,7 @@
   "cfc51a040cf86907": "Parear",
   "fa3e8290fd0e5660": "Abrir no app para desktop",
   "1ea1faa49f823960": "Baixar o app para desktop",
-  "c4f08a3a6b79b6b3": "O app abre com o link já preenchido. Digite este código lá:",
+  "70e847014f7119ea": "O app abre com o link e o código já preenchidos. Confirme o pareamento lá.",
   "ccaf6b7322d647a7": "O app abre com o link já preenchido. Digite o código que apareceu ao lado do link quando ele foi criado.",
   "11a298416a36ee50": ["Servidor de sinalização: ", { "t": "span", "i": 1, "c": { "i": 2, "v": "v" } }, ". Ele repassa as mensagens, mas não consegue ler a conexão."],
   "cce5e012d609e7f7": "Nome deste dispositivo",

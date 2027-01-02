@@ -12606,7 +12606,7 @@
   "cfc51a040cf86907": "Parkoppla",
   "fa3e8290fd0e5660": "Öppna i skrivbordsappen",
   "1ea1faa49f823960": "Hämta skrivbordsappen",
-  "c4f08a3a6b79b6b3": "Appen öppnas med länken ifylld. Skriv in den här koden där:",
+  "70e847014f7119ea": "Appen öppnas med länken och koden ifyllda. Bekräfta parkopplingen där.",
   "ccaf6b7322d647a7": "Appen öppnas med länken ifylld. Skriv in koden som visades bredvid länken när den skapades.",
   "11a298416a36ee50": ["Signaleringsserver: ", { "t": "span", "i": 1, "c": { "i": 2, "v": "v" } }, ". Den vidarebefordrar meddelanden men kan inte läsa anslutningen."],
   "cce5e012d609e7f7": "Den här enhetens namn",

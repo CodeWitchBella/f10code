@@ -13710,7 +13710,7 @@
   "cfc51a040cf86907": "Sparuj",
   "fa3e8290fd0e5660": "Otwórz w aplikacji desktopowej",
   "1ea1faa49f823960": "Pobierz aplikację desktopową",
-  "c4f08a3a6b79b6b3": "Aplikacja otworzy się z wpisanym linkiem. Wpisz w niej ten kod:",
+  "70e847014f7119ea": "Aplikacja otworzy się z wpisanym linkiem i kodem. Potwierdź w niej parowanie.",
   "ccaf6b7322d647a7": "Aplikacja otworzy się z wpisanym linkiem. Wpisz kod, który był widoczny obok linku podczas jego tworzenia.",
   "11a298416a36ee50": ["Serwer sygnalizacyjny: ", { "t": "span", "i": 1, "c": { "i": 2, "v": "v" } }, ". Przekazuje wiadomości, ale nie może odczytać połączenia."],
   "cce5e012d609e7f7": "Nazwa tego urządzenia",

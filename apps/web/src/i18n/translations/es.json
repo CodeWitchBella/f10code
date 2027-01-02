@@ -12870,7 +12870,7 @@
   "cfc51a040cf86907": "Emparejar",
   "fa3e8290fd0e5660": "Abrir en la app de escritorio",
   "1ea1faa49f823960": "Descargar la app de escritorio",
-  "c4f08a3a6b79b6b3": "La app se abre con el enlace ya rellenado. Escribe allí este código:",
+  "70e847014f7119ea": "La app se abre con el enlace y su código ya rellenados. Confirma allí el emparejamiento.",
   "ccaf6b7322d647a7": "La app se abre con el enlace ya rellenado. Escribe el código que se mostró junto al enlace al crearlo.",
   "11a298416a36ee50": ["Servidor de señalización: ", { "t": "span", "i": 1, "c": { "i": 2, "v": "v" } }, ". Transmite los mensajes, pero no puede leer la conexión."],
   "cce5e012d609e7f7": "Nombre de este dispositivo",

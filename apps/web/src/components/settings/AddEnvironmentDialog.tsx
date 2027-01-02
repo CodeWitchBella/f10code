@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
+import type { RtcCodelessPairingLinkFragment } from "@t3tools/contracts/rtc";
 import type {
   DesktopDiscoveredSshHost,
   DesktopSshEnvironmentTarget,
@@ -27,7 +28,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { formatPairingAppLink, parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
+import { isSamePairingLink, parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 
 import { cn } from "../../lib/utils";
 import { formatDesktopSshTarget } from "./EnvironmentRow";
@@ -206,21 +207,19 @@ export function AddEnvironmentDialog({
     desktopBridge !== undefined &&
     (isLoadingDiscoveredSshHosts || unsavedDiscoveredSshHosts.length > 0);
   // The link this form was last filled in with by something outside the app.
-  const [outsideLink, setOutsideLink] = useState<string | null>(null);
+  const [outsideLink, setOutsideLink] = useState<RtcCodelessPairingLinkFragment | null>(null);
   const pairingCodeRef = useRef<HTMLInputElement>(null);
-  const isCurrentLink = (link: string | null) =>
+  const isCurrentLink = (link: RtcCodelessPairingLinkFragment | null) =>
     link !== null &&
     (rtcPairingLink._tag === "Valid" || rtcPairingLink._tag === "NeedsCode") &&
-    formatPairingAppLink(rtcPairingLink.fragment) === link;
+    isSamePairingLink(rtcPairingLink.fragment, link);
   const fromOutside = isCurrentLink(outsideLink);
   const takeOpenedLink = useEffectEvent((link: string | null) => {
     if (link === null) return;
     const parsed = parseRtcPairingLink(link);
+    if (parsed._tag !== "Valid" && parsed._tag !== "NeedsCode") return;
     const target = routeTarget ?? prefill;
-    if (
-      target !== null &&
-      (!open || parsed._tag !== "NeedsCode" || parsed.fragment.env !== target.environmentId)
-    ) {
+    if (target !== null && (!open || parsed.fragment.env !== target.environmentId)) {
       // For another machine than this form's. The owner drops its target, which mounts a new form
       // that takes the link.
       onOpenChange(true);
@@ -229,13 +228,13 @@ export function AddEnvironmentDialog({
     appAtomRegistry.set(openedPairingLinkAtom, null);
     // Always set together: links can arrive faster than renders, and the form must never show one
     // without saying where it came from.
-    setOutsideLink(link);
+    setOutsideLink(parsed.fragment);
     setSavedBackendHost(link);
     setSavedBackendMode("remote");
     setSshStep(null);
     onErrorChange(null);
     // A code belongs to one link.
-    if (!isCurrentLink(link)) setSavedBackendPairingCode("");
+    if (!isCurrentLink(parsed.fragment)) setSavedBackendPairingCode("");
     if (!open) onOpenChange(true);
   });
   // What SSH pairing answered is said nowhere else, so a link doesn't replace it either.
@@ -974,7 +973,9 @@ export function AddEnvironmentDialog({
       />
       <DialogPopup
         className="max-h-[80dvh] sm:max-w-3xl"
-        {...(fromOutside ? { initialFocus: pairingCodeRef } : {})}
+        {...(fromOutside && rtcPairingLink._tag === "NeedsCode"
+          ? { initialFocus: pairingCodeRef }
+          : {})}
       >
         <DialogHeader>
           <DialogTitle>

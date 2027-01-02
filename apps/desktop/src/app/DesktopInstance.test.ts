@@ -577,8 +577,8 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
       assert.strictEqual(open("f10code://threads/env-1/thread-1"), 1);
       assert.strictEqual(open(pairLink), 0);
       assert.strictEqual(open(`f10code-dev://pair${keys}`), 1);
-      // Its code goes no further than this.
-      assert.strictEqual(open(`f10code-dev://pair${keys}&token=23456789ABCD`), 1);
+      assert.strictEqual(open(`f10code-dev://pair${keys.replace("#", "#token=23456789ABCD&")}`), 1);
+      assert.strictEqual(open(`f10code-dev://pair${keys}&token=nope`), 1);
       assert.strictEqual(open(`f10code://pair${keys}`), 0);
       assert.strictEqual(open("mailto:hello@example.com"), 0);
       assert.strictEqual(open("f10code://somewhere-else"), 0);
@@ -597,6 +597,7 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
         "f10code://new?prompt=hi",
         "f10code://threads/env-1/thread-1",
         `f10code://pair${keys}`,
+        `f10code://pair${keys.replace("#", "#token=23456789ABCD&")}`,
         "f10code://pair",
       ]);
     }).pipe(

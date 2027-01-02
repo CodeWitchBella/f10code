@@ -71,19 +71,21 @@ describe("rtc pairing link", () => {
     assert.isTrue(Option.isNone(splitRtcPairingLink(guestLink)));
   });
 
-  it("opens the desktop app without the code, and refuses any link that isn't just address and keys", () => {
-    const appLink = formatPairingAppLink(fragment);
-    assert.strictEqual(
-      appLink,
-      link.replace("https://f10.example.com/app/", "f10code://").replace("token=23456789ABCD&", ""),
-    );
+  it("opens the desktop app with the code only if the link had it, and refuses what isn't a pairing link", () => {
+    const { token: _, ...codeless } = fragment;
+    const appLink = formatPairingAppLink(codeless);
+    const withCode = formatPairingAppLink(fragment);
+    assert.strictEqual(withCode, link.replace("https://f10.example.com/app/", "f10code://"));
+    assert.strictEqual(appLink, withCode.replace("token=23456789ABCD&", ""));
     const scheme = "f10code-dev";
     const rows: ReadonlyArray<readonly [string, string | null]> = [
       [appLink, appLink],
       [appLink.replace("pair#", "pair/#"), appLink],
-      // Nothing but the keys goes on.
+      [withCode, withCode],
+      // Nothing else goes on.
       [`${appLink}&pairingUrl=https://evil.example`, appLink],
-      [appLink.replace("#", "#token=23456789ABCD&"), REFUSED_PAIRING_APP_LINK],
+      [withCode.replace("23456789ABCD", "nope"), REFUSED_PAIRING_APP_LINK],
+      [`${withCode}&g=${SHARE}`, REFUSED_PAIRING_APP_LINK],
       [`${appLink}&g=${SHARE}`, REFUSED_PAIRING_APP_LINK],
       [appLink.replace(SIG, OFF_CURVE), REFUSED_PAIRING_APP_LINK],
       ["f10code://pair#token=23456789ABCD", REFUSED_PAIRING_APP_LINK],

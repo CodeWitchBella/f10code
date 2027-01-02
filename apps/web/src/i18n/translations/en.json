@@ -12342,7 +12342,7 @@
   "cfc51a040cf86907": "Pair",
   "fa3e8290fd0e5660": "Open in the desktop app",
   "1ea1faa49f823960": "Get the desktop app",
-  "c4f08a3a6b79b6b3": "The app opens with the link filled in. Type this code there:",
+  "70e847014f7119ea": "The app opens with the link and its code filled in. Confirm there to pair.",
   "ccaf6b7322d647a7": "The app opens with the link filled in. Type the code that was shown next to the link when it was created.",
   "11a298416a36ee50": ["Signaling server:", " ", { "t": "span", "i": 1, "c": { "i": 2, "v": "v" } }, ". It passes messages along but can't read the connection."],
   "cce5e012d609e7f7": "This device's name",

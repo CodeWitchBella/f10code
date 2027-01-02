@@ -8,7 +8,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { formatPairingAppLink, formatPairingCode } from "@t3tools/shared/rtc/pairingLink";
+import { formatPairingAppLink } from "@t3tools/shared/rtc/pairingLink";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -38,12 +38,12 @@ const isTransient = Schema.is(ConnectionTransientError);
 
 type Status = "confirm" | "pairing" | "paired" | "error";
 
-/** Hands the link to the desktop app, never with its code: the person types that there. */
+/** Hands the link to the desktop app, with its code if this page was opened with one. */
 function OpenInDesktopApp({
   request,
   offered = true,
 }: {
-  /** False hides it but remembers that the app was chosen, so its code is there after an error. */
+  /** False hides it but remembers that the app was chosen. */
   readonly offered?: boolean;
   readonly request: Extract<RtcPairingRequest, { _tag: "Valid" | "NeedsCode" }>;
 }) {
@@ -73,17 +73,9 @@ function OpenInDesktopApp({
       </div>
       <div aria-live="polite" className="text-xs text-muted-foreground">
         {!chosen ? null : request._tag === "Valid" ? (
-          <div className="mt-3 space-y-1.5">
-            <p>
-              <T>The app opens with the link filled in. Type this code there:</T>
-            </p>
-            <code
-              data-broadcast-private
-              className="block font-mono text-sm tracking-wider text-foreground select-all"
-            >
-              {formatPairingCode(request.fragment.token)}
-            </code>
-          </div>
+          <p className="mt-3">
+            <T>The app opens with the link and its code filled in. Confirm there to pair.</T>
+          </p>
         ) : (
           <p className="mt-3">
             <T>

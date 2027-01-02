@@ -13116,7 +13116,7 @@
   "cfc51a040cf86907": "Koppeln",
   "fa3e8290fd0e5660": "In der Desktop-App öffnen",
   "1ea1faa49f823960": "Desktop-App herunterladen",
-  "c4f08a3a6b79b6b3": "Die App öffnet sich mit dem eingetragenen Link. Gib dort diesen Code ein:",
+  "70e847014f7119ea": "Die App öffnet sich mit dem eingetragenen Link und Code. Bestätige dort die Kopplung.",
   "ccaf6b7322d647a7": "Die App öffnet sich mit dem eingetragenen Link. Gib den Code ein, der beim Erstellen des Links daneben angezeigt wurde.",
   "11a298416a36ee50": ["Signalisierungsserver: ", { "t": "span", "i": 1, "c": { "i": 2, "v": "v" } }, ". Er leitet Nachrichten weiter, kann die Verbindung aber nicht lesen."],
   "cce5e012d609e7f7": "Name dieses Geräts",
