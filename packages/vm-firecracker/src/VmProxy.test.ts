@@ -1437,7 +1437,8 @@ describe("VmProxy", () => {
         socketPath,
         "CONNECT example.org:443 HTTP/1.1\r\nHost: example.org:443\r\n\r\n",
       );
-      assert.deepEqual(holds, [false, true, true]);
+      // The first only until its answer, as its connection may stay open for longer.
+      assert.deepEqual(holds, [false, true, false, true]);
       yield* Deferred.succeed(release, undefined);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
@@ -1646,7 +1647,7 @@ describe("VmProxy user MCP route", () => {
           { thread: threadId, name: "github" },
         ]);
         // Like T3's own MCP route, its open streams don't keep the VM from hibernating.
-        assert.deepEqual(holds, [false, false]);
+        assert.isFalse(holds.includes(true));
 
         const notJson = yield* request("POST", "/servers/github", "{");
         assert.equal(statusLine(notJson), "HTTP/1.1 400 Bad Request");

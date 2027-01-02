@@ -269,6 +269,11 @@ const MAX_CONNECTIONS_PER_VM = 512;
  * which they can keep for as long as they run.
  */
 const SILENT_CONNECTION_HOLDS = "5 seconds";
+/**
+ * How long an idle connection stays open. Longer than clients keep theirs (Codex: 90 seconds), since
+ * one that is closed here as its next request arrives fails that request.
+ */
+const IDLE_CONNECTION_MS = 120_000;
 const tooManyConnections = (max: number) =>
   `This VM thread already has ${max} connections open through T3 Code's proxy. Close some and try again.\n`;
 
@@ -1345,6 +1350,7 @@ export const make = Effect.fnUntraced(function* (
     connection.holdsVm(
       target === undefined || normalizeHostname(target.hostname) !== MCP_ROUTE_HOST,
     );
+    response.once("close", () => connection.holdsVm(false));
     run(onRequest(connection.vmId, connection.setup === true, request, response));
   });
   server.on("connect", (request: NodeHttp.IncomingMessage, socket: NodeStream.Duplex, head) => {
@@ -1353,6 +1359,8 @@ export const make = Effect.fnUntraced(function* (
     connection.holdsVm(true);
     run(onConnect(connection.vmId, connection.setup === true, request, socket, head));
   });
+
+  server.keepAliveTimeout = IDLE_CONNECTION_MS;
 
   const maxConnections = options.maxConnectionsPerVm ?? MAX_CONNECTIONS_PER_VM;
   const connectionCounts = new Map<VmId, number>();
