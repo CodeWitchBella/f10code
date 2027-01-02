@@ -219,6 +219,7 @@
       #interface {
         --band: var(--black);
       }
+      #agents,
       #remote {
         --band: var(--vm);
         --ink: var(--vm-ink);
@@ -628,6 +629,14 @@
       .two.notes {
         padding-top: 40px;
         border-top: 6px double var(--ink);
+      }
+      #agents .win {
+        --fill: var(--window);
+        color: var(--window-ink);
+      }
+      #agents .when {
+        margin-top: 16px;
+        font-weight: 700;
       }
       .stack {
         display: grid;
@@ -1679,6 +1688,41 @@
           </p>
         </div>
       </section>
+      <section id="agents">
+        <div class="wrap">
+          <h2>Works with the agents you know</h2>
+          <p class="section-lede">
+            Sign in with the account you already have, and choose an agent for each thread. Every
+            one of them works in a VM.
+          </p>
+          <div class="limits">
+            <div class="win">
+              <h3 class="title">Claude Code</h3>
+              <p>
+                Anthropic's agent, with your Claude plan or an API key. Your own instructions,
+                skills and plugins come along.
+              </p>
+            </div>
+            <div class="win">
+              <h3 class="title">Codex</h3>
+              <p>OpenAI's agent, with your ChatGPT plan or an API key.</p>
+              <!-- Remove when Stable has them: after f10-promote puts out 0.1.18-f10.142 or later -->
+              <p class="when">On Nightly for now.</p>
+            </div>
+            <div class="win">
+              <h3 class="title">OpenCode</h3>
+              <p>
+                An open-source agent for models from many companies. Use GitHub Copilot, your
+                ChatGPT plan, an API key such as Google Gemini's or OpenRouter's, or its free
+                models.
+              </p>
+              <!-- Remove when Stable has them: after f10-promote puts out 0.1.18-f10.142 or later -->
+              <p class="when">On Nightly for now.</p>
+            </div>
+          </div>
+          <p class="section-lede">We add more agents one at a time.</p>
+        </div>
+      </section>
       <section id="features">
         <div class="wrap">
           <h2>Everything else you need to work with agents</h2>
@@ -1702,7 +1746,7 @@
               <h3>Many threads at once</h3>
               <p>
                 Give agents several tasks side by side, each in a VM and on a branch of its own, and
-                follow them all in one app. Claude, Codex and OpenCode work so far.
+                follow them all in one app.
               </p>
             </div>
             <div>
